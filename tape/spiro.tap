@@ -1,0 +1,10 @@
+10 BORDER 0: PAPER 0: INK 14: CLS
+20 FOR p = 0 TO PI STEP PI / 12
+30 FOR t = 0 TO 2 * PI STEP 0.03
+40 LET r = 220 * COS(4 * t + p)
+50 LET x = 320 + r * COS(t)
+60 LET y = 240 + r * SIN(t)
+70 PLOT x, y
+80 NEXT t
+90 NEXT p
+100 PAUSE 0

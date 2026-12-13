@@ -1,0 +1,8 @@
+10 FOPEN "COORDS.TXT"
+20 FOR N = 0 TO 360 STEP 30
+30 LET A = PI / 180 * N
+40 LET X = 230 * SIN(A)
+50 LET Y = 230 * COS(A)
+60 FPRINT "N="; N; " A="; A; " X="; X; " Y="; Y
+70 NEXT N
+80 FCLOSE

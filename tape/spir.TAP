@@ -1,0 +1,11 @@
+1 CLS
+10 FOR n = 0 TO 1080 STEP 5
+20 LET a = pi / 180 * n
+30 LET r = n / 5
+40 LET x = r * sin(a)
+50 LET y = r * cos(a)
+60 IF n = 0 THEN PLOT 320 + x, 240 + y: GOTO 80
+70 LINE u, v, 320 + x, 240 + y
+80 LET u = 320 + x: LET v = 240 + y
+90 NEXT n
+100 PAUSE 0

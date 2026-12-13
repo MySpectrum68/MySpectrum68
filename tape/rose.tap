@@ -1,0 +1,9 @@
+10 BORDER 0: PAPER 0: INK 15: CLS
+20 INPUT "Koeff. K (naprimer 7): "; k
+30 FOR f = 0 TO 2 * PI STEP 0.005
+40 LET r = 220 * SIN(k * f)
+50 LET x = 320 + r * COS(f)
+60 LET y = 240 + r * SIN(f)
+70 PLOT x, y
+80 NEXT f
+90 PAUSE 0

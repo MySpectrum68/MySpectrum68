@@ -1,0 +1,10 @@
+10 BORDER 0: PAPER 0: INK 15: CLS
+20 LET ox = 0: LET oy = 0
+30 FOR a = 0 TO 6.2832 STEP 0.05236
+40 LET x = 320 + 180 * COS(a) + 70 * COS(5 * a)
+50 LET y = 240 + 140 * SIN(a) + 70 * SIN(5 * a)
+60 IF a = 0 THEN PLOT x, y: GOTO 80
+70 LINE ox, oy, x, y
+80 LET ox = x: LET oy = y
+90 NEXT a
+100 PAUSE 0

@@ -1,0 +1,10 @@
+* text=auto
+*.sh text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.s text eol=lf
+*.ld text eol=lf
+*.rom binary
+*.BIN binary
+*.TAP binary
+*.T68 binary
