@@ -7,22 +7,25 @@
 
 ## English
 
-### 🌌 What if Sinclair had built a 16/32-bit flagship ZX Spectrum?
+### 🌌 A 16/32-bit ZX Spectrum from a Parallel Reality — Designed with MiSTer FPGA in Mind
 
-**MySpectrum68** is a computer from a parallel reality — an alternate-history 16/32-bit evolution of the **ZX Spectrum** powered by a **Motorola 68000** processor and running its own disk operating system, **ALT-DOS 68**.
+**MySpectrum68** is a computer from an alternate timeline — a 16/32-bit evolution of the **ZX Spectrum** powered by a **Motorola 68000** processor and running its own disk operating system, **ALT-DOS 68**.
 
-Instead of abandoning the Spectrum architecture, this timeline kept everything that made it iconic — the **original ZX Spectrum ROM fonts**, **classic `BORDER` colors**, **multicolor tape-loading stripes**, **NMI Magic button**, and **Sinclair BASIC** — and fused them with 4 MB of RAM, hardware sprites, DMA blitter, dual AY-3-8910 sound chips, and a native machine-code BASIC compiler.
+The system is architected with clean memory-mapped I/O and fixed hardware registers specifically so it can be ported cleanly to **MiSTer FPGA** (and physical M68000 boards) alongside its desktop SDL2 emulator. It preserves everything iconic about the Spectrum — the **original ZX Spectrum ROM fonts**, **classic `BORDER` colors**, **multicolor tape-loading stripes**, **NMI Magic button**, and **Sinclair BASIC** — fused with 4 MB RAM, hardware sprites, DMA blitter, dual AY-3-8910 sound chips, and a native machine-code BASIC compiler.
 
 > 💡 **Development Note:** World-building, system architecture, feature ideas, and testing by human — all C/Assembly code generated using **AI-assisted development**.
 
 ### ✨ Key Features
 
+- **FPGA-Ready Architecture (MiSTer FPGA Target):**
+  - Strictly isolated memory-mapped I/O (`0xF00000–0xF0FFFF`), fixed `640×480` + `32 px` border video pipeline (`704×544` @ 60 Hz), and SD-card / tape abstraction ready for Verilog/SystemVerilog core implementation on **MiSTer FPGA**.
+  - Complete hardware register map documented in [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md).
 - **Parallel-Universe ZX Spectrum DNA:**
   - Authentic **ZX Spectrum `8×8` ROM bitmap font** (expanded with full **CP866** Cyrillic), bold **`16×16` double-width Spectrum mode**, and crisp **`8×16` Terminus** font (switchable on the fly via BIOS/BASIC).
-  - `640×480` 256-color indexed framebuffer surrounded by a `32 px` **ZX-style border** (`704×544` full frame, 60 Hz) with full-screen tape-loading stripes.
-  - **NMI Magic Menu (`F11`):** Hardware-style non-maskable interrupt popup menu inspired by classic Spectrum disk interfaces (Beta Disk / Multiface).
-- **16/32-Bit Hardware Architecture:**
-  - **Motorola 68000** CPU (Musashi core), 24-bit address bus, 256 KB Boot ROM (`boot.rom`), 4 MB RAM, and memory-mapped I/O (`0xF00000`).
+  - Classic `BORDER` control and full-screen multicolor tape-loading border stripes.
+  - **NMI Magic Menu (`F11`):** Hardware-style non-maskable interrupt popup menu inspired by Beta Disk / Multiface interfaces.
+- **16/32-Bit Hardware & Audio:**
+  - **Motorola 68000** CPU (Musashi core), 24-bit address bus, 256 KB Boot ROM (`boot.rom`), 4 MB RAM.
   - Hardware **DMA blitter** (fast fill & block copy) and **64 hardware sprites** (`16×16` / `32×32`) with hardware mouse cursor.
   - **Dual AY-3-8910** PSG chips (6-channel stereo/mono sound) + classic Spectrum beeper.
 - **ALT-DOS 68 & Native M68000 BASIC Compiler:**
@@ -51,29 +54,32 @@ Instead of abandoning the Spectrum architecture, this timeline kept everything t
 - **Build ROM & Launch Emulator:** `./dbg.sh`
 - **Build User Apps (SDK):** `cd sdk && ./build_app.sh scribe68.c SCRIBE68.BIN`
 
-### 📄 Hardware Specification
-See [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md) for the complete memory map and I/O register layout designed for porting this alternate-timeline machine to **MiSTer FPGA** or physical M68000 hardware.
+### 📄 Hardware Specification & MiSTer FPGA Porting
+See [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md) for the complete memory map, DMA/sprite registers, and I/O layout prepared for porting the core to **MiSTer FPGA** or physical M68000 hardware.
 
 ---
 
 ## Русский
 
-### 🌌 Каким был бы 16/32-битный ZX Spectrum из параллельной реальности?
+### 🌌 16/32-битный ZX Spectrum из параллельной реальности — с прицелом на MiSTer FPGA
 
 **MySpectrum68** — компьютер из альтернативной истории: 16/32-битная эволюция легендарного **ZX Spectrum** на базе процессора **Motorola 68000** под управлением собственной дисковой операционной системы **ALT-DOS 68**.
 
-В этой ветке реальности Sinclair не отказался от наследия Спектрума, а сохранил всё, за что его любили: **фирменные шрифты из ПЗУ ZX Spectrum**, **управление бордюром `BORDER`**, **полосы загрузки с кассеты на весь экран**, **магическую кнопку `NMI`** и **Sinclair BASIC** — объединив их с 4 МБ оперативной памяти, аппаратным блиттером, 64 спрайтами, двумя звуковыми чипами AY-3-8910 и встроенным компилятором BASIC в машинный код M68000.
+Архитектура системы изначально спроектирована с чёткой изоляцией портов ввода-вывода (`0xF00000`) и фиксированным видеоконвейером, чтобы прошивку (`boot.rom`) и весь софт можно было без переделок перенести на **MiSTer FPGA** (или физическую плату на M68000). В этой ветке реальности сохранено всё, за что любили Спектрум: **фирменные шрифты из ПЗУ ZX Spectrum**, **управление бордюром `BORDER`**, **полосы загрузки с кассеты на весь экран**, **магическая кнопка `NMI`** и **Sinclair BASIC** — в сочетании с 4 МБ ОЗУ, аппаратным блиттером, 64 спрайтами, двумя чипами AY-3-8910 и встроенным компилятором BASIC в машинный код.
 
 > 💡 **Примечание о разработке:** Концепция мира, архитектура системы, постановка задач и тестирование выполнены человеком — весь программный код на C и ассемблере сгенерирован с помощью **ИИ**.
 
 ### ✨ Основные возможности
 
+- **Готовность к переносу на MiSTer FPGA:**
+  - Полностью изолированное адресное пространство ввода-вывода (`0xF00000–0xF0FFFF`), фиксированный видеорежим `640×480` + бордюр `32 px` (`704×544` @ 60 Гц) и абстракция SD-карты / кассеты, готовые для реализации ядра на Verilog/SystemVerilog под **MiSTer FPGA**.
+  - Подробная карта регистров и памяти задокументирована в [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md).
 - **ДНК ZX Spectrum из параллельной вселенной:**
   - Оригинальный растровый шрифт **ZX Spectrum `8×8`** из ПЗУ (дополненный полной кириллицей **CP866**), крупный широкий режим **`16×16`** в духе Спектрума, а также чёткий **`8×16` Terminus** (переключаются на лету из BIOS и BASIC).
-  - Экран `640×480` (256 цветов по палитре) в обрамлении классического **бордюра `32 px`** (полный кадр `704×544`, 60 Гц) с фирменными полосами загрузки с кассеты по всей ширине экрана.
-  - **Магическое меню NMI (`F11`):** Аппаратное прерывание с вызовом системного меню из любой программы — дань уважения дисковым интерфейсам Beta Disk и Multiface.
-- **16/32-битная аппаратная архитектура:**
-  - Процессор **Motorola 68000** (ядро Musashi), 24-битная адресная шина, 256 КБ Boot ROM (`boot.rom`), 4 МБ ОЗУ и порты ввода-вывода в памяти (`0xF00000`).
+  - Классическое управление цветом `BORDER` и фирменные полосы загрузки с кассеты на всю ширину экрана.
+  - **Магическое меню NMI (`F11`):** Аппаратное прерывание с вызовом системного меню из любой программы — в духе дисковых интерфейсов Beta Disk и Multiface.
+- **16/32-битное железо и звук:**
+  - Процессор **Motorola 68000** (ядро Musashi), 24-битная адресная шина, 256 КБ Boot ROM (`boot.rom`), 4 МБ ОЗУ.
   - Аппаратный **DMA-блиттер** (быстрая заливка и копирование блоков) и **64 аппаратных спрайта** (`16×16` / `32×32`) с аппаратным курсором мыши.
   - **Два звуковых чипа AY-3-8910** (6 каналов) и классический системный бипер.
 - **ОС ALT-DOS 68 и встроенный компилятор BASIC:**
@@ -102,9 +108,8 @@ See [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md) for the complete memory map and I/O r
 - **Сборка ПЗУ и запуск эмулятора:** `./dbg.sh`
 - **Сборка программ из SDK:** `cd sdk && ./build_app.sh scribe68.c SCRIBE68.BIN`
 
-### 📄 Аппаратная спецификация
-Полная карта памяти и регистров ввода-вывода для переноса этого Спектрума из параллельной реальности на **MiSTer FPGA** или физическую плату на базе M68000 описана в файле [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md).
-
+### 📄 Аппаратная спецификация и перенос на MiSTer FPGA
+Полная карта памяти, DMA/спрайтов и регистров ввода-вывода для переноса ядра на **MiSTer FPGA** или физическую плату на базе M68000 описана в файле [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md).
 
 <!--
 **MySpectrum68/MySpectrum68** is a ✨ _special_ ✨ repository because its `README.md` (this file) appears on your GitHub profile.
