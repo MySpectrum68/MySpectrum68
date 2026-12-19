@@ -1,6 +1,6 @@
 ENTRY(_start)
 MEMORY {
-    ROM (rx)  : ORIGIN = 0x000000, LENGTH = 256K
+    ROM (rx)  : ORIGIN = 0x000000, LENGTH = 128K
     RAM (rwx) : ORIGIN = 0x100000, LENGTH = 1024K
 }
 SECTIONS {

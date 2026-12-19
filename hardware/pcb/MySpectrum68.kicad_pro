@@ -1,0 +1,5 @@
+{
+  "board": { "design_settings": { "defaults": { "board_outline_line_width": 0.1 } } },
+  "meta": { "filename": "MySpectrum68.kicad_pro", "version": 1 },
+  "sheets": [ [ "e0000000-0000-0000-0000-000000000001", "Root" ] ]
+}

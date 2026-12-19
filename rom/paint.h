@@ -11,7 +11,6 @@
 #define TAPE_NAME_PTR (*(volatile uint32_t *)0xF00910)
 #define TAPE_BUF_PTR  (*(volatile uint32_t *)0xF00914)
 #define TAPE_LEN      (*(volatile uint32_t *)0xF00918)
-#define TAPE_CMD      (*(volatile uint8_t  *)0xF0091C)
 #endif
 
 #define ART_W 640
@@ -20,7 +19,7 @@
 #define ART_Y0 0
 
 static uint8_t *art_canvas = (uint8_t *)0x320000;
-static uint8_t *art_undo   = (uint8_t *)0x360000;
+static uint8_t *art_undo   = (uint8_t *)0x380000;
 static char art_filename[32] = "ART01.BMP";
 
 static void art_rect_outline(int x0, int y0, int x1, int y1, uint8_t c) {
@@ -94,7 +93,7 @@ static void art_fill(int sx, int sy, uint8_t new_c) {
     if (sx < 0 || sx >= ART_W || sy < 0 || sy >= ART_H) return;
     uint8_t old_c = art_pget(sx, sy);
     if (old_c == new_c) return;
-    uint32_t *stk = (uint32_t *)0x1C0000; int sp = 0;
+    uint32_t *stk = (uint32_t *)0x480000; int sp = 0;
     stk[sp++] = ((uint32_t)sy << 16) | (uint32_t)sx;
     art_pset(sx, sy, new_c);
     while (sp > 0 && sp < 65000) {
@@ -108,7 +107,7 @@ static void art_fill(int sx, int sy, uint8_t new_c) {
 }
 
 static void art_save_bmp(const char *fname) {
-    uint8_t *bmp = (uint8_t *)0x3A0000;
+    uint8_t *bmp = (uint8_t *)0x3E0000;
     uint32_t img_size = ART_W * ART_H * 3, file_size = 54 + img_size;
     for (int i = 0; i < 54; i++) bmp[i] = 0;
     bmp[0] = 'B'; bmp[1] = 'M';
@@ -128,8 +127,8 @@ static void art_save_bmp(const char *fname) {
             *dst++ = (uint8_t)(rgb & 0xFF); *dst++ = (uint8_t)((rgb >> 8) & 0xFF); *dst++ = (uint8_t)((rgb >> 16) & 0xFF);
         }
     }
-    scpy((char *)0x1A0000, fname, 64);
-    DISK_DEV = 1; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x3A0000; TAPE_LEN = file_size; TAPE_CMD = 2;
+    scpy((char *)0x1A0000, fname, 64); for (int j = 0; j < 63 && fname[j]; j++) ((volatile char *)0xF00E00)[j] = fname[j];
+    DISK_DEV = 1; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x3E0000; TAPE_LEN = file_size; tape_exec(1);
 }
 
 
@@ -178,6 +177,7 @@ static void art_draw_icon(int x0, int y0, int tid, int act) {
 }
 
 void run_paint(const char *open_file) {
+    uint16_t saved_tmode = TEXT_MODE; TEXT_MODE = 0;
     int saved_fmode = fmode;
     fmode = 1;
     mouse_show(1);
@@ -188,8 +188,8 @@ void run_paint(const char *open_file) {
         scpy((char *)0x1A0000, open_file, 64);
         DISK_DEV = 1;
         TAPE_NAME_PTR = 0x1A0000;
-        TAPE_CMD = 5;
-        memcpy(art_canvas, (const void *)0x110000, ART_W * ART_H);
+        tape_exec(5);
+        memcpy(art_canvas, (const void *)0x120000, ART_W * ART_H);
     }
     art_save_undo();
 
@@ -216,7 +216,7 @@ void run_paint(const char *open_file) {
             BORDER_COLOR = 0;
 
             if (!zoom_mode) {
-                memcpy((void *)0x110000, art_canvas, ART_W * ART_H);
+                memcpy((void *)0x120000, art_canvas, ART_W * ART_H);
             } else {
                 for (int y = 0; y < 120; y++) {
                     for (int x = 0; x < 160; x++) {
@@ -232,7 +232,7 @@ void run_paint(const char *open_file) {
             if (show_hud) {
                 // Верхняя панель управления
                 for (int c = 0; c < 80; c++) putc_xy(c * 8, 0, ' ', 15, 1);
-                art_puts(1, 0, "ARTSTUDIO-32:", 14, 1);
+                art_puts(1, 0, "ARTSTUDIO-68:", 14, 1);
                 art_puts(15, 0, art_filename, 15, 1);
                 art_puts(30, 0, "[Tab]Hide [S]Save [O]Open [Z]Zoom [U]Undo [N]New [Esc]", 11, 1);
 
@@ -369,8 +369,8 @@ void run_paint(const char *open_file) {
             if (art_prompt_name("Open Image from Disk A:", art_filename)) {
                 art_save_undo();
                 scpy((char *)0x1A0000, art_filename, 64);
-                DISK_DEV = 1; TAPE_NAME_PTR = 0x1A0000; TAPE_CMD = 5;
-                memcpy(art_canvas, (const void *)0x110000, ART_W * ART_H);
+                DISK_DEV = 1; TAPE_NAME_PTR = 0x1A0000; tape_exec(5);
+                memcpy(art_canvas, (const void *)0x120000, ART_W * ART_H);
                 scpy(status_txt, "Loaded", 32);
             }
             redraw = 1;

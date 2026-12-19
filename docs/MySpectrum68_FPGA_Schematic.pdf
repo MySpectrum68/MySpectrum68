@@ -1,0 +1,192 @@
+%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 1190 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >> endobj
+4 0 obj << /Length 10400 >> stream
+0.99 0.99 1.00 rg 20 20 1150 802 re f
+2.0 w 0.10 0.15 0.25 RG 20 20 1150 802 re S
+0.95 0.97 1.00 rg 810 20 360 75 re f
+1.5 w 0.10 0.15 0.25 RG 810 20 360 75 re S
+1.0 w 0.15 0.20 0.30 RG 810 58 m 1170 58 l S
+1.0 w 0.15 0.20 0.30 RG 810 39 m 1170 39 l S
+1.0 w 0.15 0.20 0.30 RG 1050 20 m 1050 95 l S
+BT /F2 11 Tf 0.05 0.08 0.15 rg 818 72 Td (MySpectrum68 / ALT-DOS 68 \(MiSTer / QMTech\)) Tj ET
+BT /F1 9 Tf 0.05 0.08 0.15 rg 818 44 Td (Electrical Block Diagram \(E3\) - Cyclone V) Tj ET
+BT /F1 8 Tf 0.05 0.08 0.15 rg 818 25 Td (\(C\) 2026 Kondrashkin Research Ltd) Tj ET
+BT /F2 9 Tf 0.05 0.08 0.15 rg 1058 72 Td (Sheet: 1 / 1) Tj ET
+BT /F1 9 Tf 0.05 0.08 0.15 rg 1058 44 Td (Format: A3) Tj ET
+BT /F1 9 Tf 0.05 0.08 0.15 rg 1058 25 Td (Rev: 1.0) Tj ET
+BT /F2 15 Tf 0.05 0.15 0.45 rg 35 794 Td (MYSPECTRUM68 / ALT-DOS 68 - FPGA HARDWARE ARCHITECTURE & I/O MAP) Tj ET
+0.94 0.97 1.00 rg 270 130 650 640 re f
+2.0 w 0.10 0.30 0.65 RG 270 130 650 640 re S
+BT /F2 12 Tf 0.08 0.25 0.55 rg 285 750 Td (INTEL CYCLONE V FPGA \(5CSEBA6U23I7 / QMTech Board\) - module emu) Tj ET
+1.00 1.00 1.00 rg 295 635 175 90 re f
+1.3 w 0.15 0.35 0.60 RG 295 635 175 90 re S
+0.82 0.89 0.98 rg 295 703 175 22 re f
+1.0 w 0.15 0.35 0.60 RG 295 703 175 22 re S
+BT /F2 10 Tf 0.05 0.15 0.40 rg 303 710 Td (Altera PLL & Clocks) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 687 Td (refclk: 50.000 MHz) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 671 Td (clk_sys: 50 MHz) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 655 Td (ce_pix: 25 MHz \(60Hz\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 639 Td (pll_hdmi / pll_audio) Tj ET
+1.00 1.00 1.00 rg 495 635 200 90 re f
+1.3 w 0.15 0.35 0.60 RG 495 635 200 90 re S
+0.82 0.89 0.98 rg 495 703 200 22 re f
+1.0 w 0.15 0.35 0.60 RG 495 703 200 22 re S
+BT /F2 10 Tf 0.05 0.15 0.40 rg 503 710 Td (HPS_IO & Joy Mapper) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 503 687 Td (HPS_BUS[48:0] Bridge) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 503 671 Td (CONF_STR \(6-Btn SEGA\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 503 655 Td (map_joy_68\(\) -> 16-bit) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 503 639 Td (ps2_key / ps2_mouse) Tj ET
+1.00 1.00 1.00 rg 720 635 175 90 re f
+1.3 w 0.15 0.35 0.60 RG 720 635 175 90 re S
+0.82 0.89 0.98 rg 720 703 175 22 re f
+1.0 w 0.15 0.35 0.60 RG 720 703 175 22 re S
+BT /F2 10 Tf 0.05 0.15 0.40 rg 728 710 Td (System Config Regs) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 728 687 Td (0xF00930: JOY1_IN \(R\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 728 671 Td (0xF00932: JOY2_IN \(R\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 728 655 Td (0xF00934: CFG_VIDEO) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 728 639 Td (0xF00935..36: CFG_JOY) Tj ET
+1.00 1.00 1.00 rg 295 480 265 125 re f
+1.3 w 0.15 0.35 0.60 RG 295 480 265 125 re S
+0.82 0.89 0.98 rg 295 583 265 22 re f
+1.0 w 0.15 0.35 0.60 RG 295 583 265 22 re S
+BT /F2 10 Tf 0.05 0.15 0.40 rg 303 590 Td (CPU Core: Motorola 68000) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 567 Td (FX68K / TG68K \(16/32-bit\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 551 Td (Addr Bus A[23:1], Data D[15:0]) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 535 Td (IRQ7: NMI Magic Menu \(F11\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 519 Td (Reset: Cold / Warm / HPS) Tj ET
+1.00 1.00 1.00 rg 595 480 300 125 re f
+1.3 w 0.15 0.35 0.60 RG 595 480 300 125 re S
+0.82 0.89 0.98 rg 595 583 300 22 re f
+1.0 w 0.15 0.35 0.60 RG 595 583 300 22 re S
+BT /F2 10 Tf 0.05 0.15 0.40 rg 603 590 Td (Bus Decoder & Memory Arbiter) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 603 567 Td (0x000000..03FFFF: BOOT ROM \(256K\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 603 551 Td (0x100000..4FFFFF: MAIN RAM \(4MB\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 603 535 Td (0xF00000..F009FF: I/O Space) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 603 519 Td (DMA Blitter \(Fill / Copy\)) Tj ET
+1.00 1.00 1.00 rg 295 315 340 135 re f
+1.3 w 0.15 0.35 0.60 RG 295 315 340 135 re S
+0.82 0.89 0.98 rg 295 428 340 22 re f
+1.0 w 0.15 0.35 0.60 RG 295 428 340 22 re S
+BT /F2 10 Tf 0.05 0.15 0.40 rg 303 435 Td (Video Controller \(video_68.v\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 412 Td (Res: 640x480 / 704x544 @ 60Hz) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 396 Td (32px Border + 256-Color LUT) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 380 Td (80x30 Text RAM + font8x16.hex) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 364 Td (64 Hardware Sprites \(16x16/32x32\)) Tj ET
+1.00 1.00 1.00 rg 660 315 235 135 re f
+1.3 w 0.15 0.35 0.60 RG 660 315 235 135 re S
+0.82 0.89 0.98 rg 660 428 235 22 re f
+1.0 w 0.15 0.35 0.60 RG 660 428 235 22 re S
+BT /F2 10 Tf 0.05 0.15 0.40 rg 668 435 Td (Triple Audio Engine) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 668 412 Td (1-bit ZX Beeper \(0xF00700\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 668 396 Td (Dual AY-3-8910 \(0xF00710..2F\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 668 380 Td (8-Ch PCM DMA Mixer) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 668 364 Td (Stereo 16-bit I2S / HDMI) Tj ET
+1.00 1.00 1.00 rg 295 155 600 130 re f
+1.3 w 0.15 0.35 0.60 RG 295 155 600 130 re S
+0.82 0.89 0.98 rg 295 263 600 22 re f
+1.0 w 0.15 0.35 0.60 RG 295 263 600 22 re S
+BT /F2 10 Tf 0.05 0.15 0.40 rg 303 270 Td (MiSTer Video Scaler & OSD Mixer \(sys_top\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 247 Td (ascal Video Scaler \(Integer / 1080p60\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 231 Td (CRT Scanlines \(25% / 50% / 75%\) & Shadow Masks) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 215 Td (OSD Overlay Engine \(F12 Menu\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 303 199 Td (VGA / HDMI Sync & Pixel Pipeline) Tj ET
+0.98 0.98 0.96 rg 35 650 195 85 re f
+1.3 w 0.30 0.30 0.30 RG 35 650 195 85 re S
+0.88 0.88 0.85 rg 35 715 195 20 re f
+1.0 w 0.30 0.30 0.30 RG 35 715 195 20 re S
+BT /F2 9.5 Tf 0.05 0.08 0.15 rg 43 721 Td (Clock & Reset) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 700 Td (OSC 50MHz -> FPGA_CLK2_50) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 684 Td (KEY0: Cold Reset) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 668 Td (KEY1: NMI Magic Menu) Tj ET
+1.8 w 0.20 0.40 0.70 RG 230 692 m 270 692 l S
+0.98 0.98 0.96 rg 35 510 195 115 re f
+1.3 w 0.30 0.30 0.30 RG 35 510 195 115 re S
+0.88 0.88 0.85 rg 35 605 195 20 re f
+1.0 w 0.30 0.30 0.30 RG 35 605 195 20 re S
+BT /F2 9.5 Tf 0.05 0.08 0.15 rg 43 611 Td (ARM Cortex-A9 HPS) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 590 Td (USB 8BitDo \(0CA3:0024\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 574 Td (USB Keyboard & Mouse) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 558 Td (SD Card \(VHD / T68 / BIN\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 542 Td (HTTP/HTTPS Net Bridge) Tj ET
+1.8 w 0.20 0.40 0.70 RG 230 567 m 270 567 l S
+0.98 0.98 0.96 rg 35 360 195 125 re f
+1.3 w 0.30 0.30 0.30 RG 35 360 195 125 re S
+0.88 0.88 0.85 rg 35 465 195 20 re f
+1.0 w 0.30 0.30 0.30 RG 35 465 195 20 re S
+BT /F2 9.5 Tf 0.05 0.08 0.15 rg 43 471 Td (External SDRAM \(32/64MB\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 450 Td (16-bit Data Bus DQ[15:0]) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 434 Td (Addr A[12:0], BA[1:0]) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 418 Td (Main RAM + VRAM Buffer) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 402 Td (Zero-Wait Arbiter) Tj ET
+1.8 w 0.20 0.40 0.70 RG 230 422 m 270 422 l S
+0.98 0.98 0.96 rg 35 200 195 130 re f
+1.3 w 0.30 0.30 0.30 RG 35 200 195 130 re S
+0.88 0.88 0.85 rg 35 310 195 20 re f
+1.0 w 0.30 0.30 0.30 RG 35 310 195 20 re S
+BT /F2 9.5 Tf 0.05 0.08 0.15 rg 43 316 Td (Status LEDs & User I/O) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 295 Td (LED_POWER \(Green\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 279 Td (LED_DISK \(SD Activity\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 263 Td (LED_USER \(JOY1 / IOCTL\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 43 247 Td (QMTech GPIO Expansion) Tj ET
+1.8 w 0.20 0.40 0.70 RG 230 265 m 270 265 l S
+0.98 0.98 0.96 rg 960 620 195 115 re f
+1.3 w 0.30 0.30 0.30 RG 960 620 195 115 re S
+0.88 0.88 0.85 rg 960 715 195 20 re f
+1.0 w 0.30 0.30 0.30 RG 960 715 195 20 re S
+BT /F2 9.5 Tf 0.05 0.08 0.15 rg 968 721 Td (HDMI Output \(1080p60\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 700 Td (Video + Digital Audio) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 684 Td (video_mode=8 \(1920x1080\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 668 Td (Integer 2x \(1408x1088\)) Tj ET
+1.8 w 0.20 0.40 0.70 RG 920 677 m 960 677 l S
+0.98 0.98 0.96 rg 960 475 195 115 re f
+1.3 w 0.30 0.30 0.30 RG 960 475 195 115 re S
+0.88 0.88 0.85 rg 960 570 195 20 re f
+1.0 w 0.30 0.30 0.30 RG 960 570 195 20 re S
+BT /F2 9.5 Tf 0.05 0.08 0.15 rg 968 576 Td (Analog VGA / RGB) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 555 Td (24-bit DAC \(VGA_R/G/B\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 539 Td (HSYNC / VSYNC / DE) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 523 Td (Optional Composite Sync) Tj ET
+1.8 w 0.20 0.40 0.70 RG 920 532 m 960 532 l S
+0.98 0.98 0.96 rg 960 330 195 115 re f
+1.3 w 0.30 0.30 0.30 RG 960 330 195 115 re S
+0.88 0.88 0.85 rg 960 425 195 20 re f
+1.0 w 0.30 0.30 0.30 RG 960 425 195 20 re S
+BT /F2 9.5 Tf 0.05 0.08 0.15 rg 968 431 Td (Stereo Audio Out) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 410 Td (I2S DAC + 3.5mm Jack) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 394 Td (48 kHz / 16-bit Stereo) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 378 Td (AY + Beeper + PCM Mix) Tj ET
+1.8 w 0.20 0.40 0.70 RG 920 387 m 960 387 l S
+0.98 0.98 0.96 rg 960 130 195 175 re f
+1.3 w 0.30 0.30 0.30 RG 960 130 195 175 re S
+0.88 0.88 0.85 rg 960 285 195 20 re f
+1.0 w 0.30 0.30 0.30 RG 960 285 195 20 re S
+BT /F2 9.5 Tf 0.05 0.08 0.15 rg 968 291 Td (JOY1/2 Bitmask \(0xF00930\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 270 Td (b0:Right b1:Left b2:Dn b3:Up) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 254 Td (b4:A\(F1\) b5:B\(F2\) b6:X\(F3\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 238 Td (b7:Y\(F4\) b8:Start b9:Select) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 968 222 Td (b10:L b11:R b12:C b13:Z) Tj ET
+1.8 w 0.20 0.40 0.70 RG 920 217 m 960 217 l S
+0.97 0.98 1.00 rg 35 35 755 80 re f
+1.2 w 0.20 0.30 0.50 RG 35 35 755 80 re S
+BT /F2 9.5 Tf 0.05 0.15 0.45 rg 45 98 Td (MEMORY & I/O MAP SUMMARY:) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 45 82 Td (0x000000-0x03FFFF: Boot ROM \(256 KB\)   |  0x100000-0x4FFFFF: Main RAM & VRAM \(4 MB\)) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 45 66 Td (0xF00000-0xF006FF: Video/Palette/OAM   |  0xF00700-0xF0072F: Beeper + 2x AY-3-8910) Tj ET
+BT /F1 8.5 Tf 0.05 0.08 0.15 rg 45 50 Td (0xF00900-0xF0092F: Kbd/Mouse/Disk/Net  |  0xF00930-0xF00936: JOY1, JOY2, CFG_VIDEO, CFG_JOY) Tj ET
+endstream endobj
+5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+6 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000252 00000 n 
+0000010705 00000 n 
+0000010775 00000 n 
+trailer << /Size 7 /Root 1 0 R >>
+startxref
+10850
+%%EOF

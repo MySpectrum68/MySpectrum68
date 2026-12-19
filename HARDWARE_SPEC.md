@@ -39,3 +39,27 @@
 - `0xF0091C` (8-bit W): `FILE_CMD` (`1` = Save, `2` = Load, `3` = List Dir, `4` = Delete, `5` = MkDir).
 - `0xF00920` (32-bit R/W): `FILE_LEN` — размер файла в байтах (`0xFFFFFFFF` при ошибке).
 - `0xF00920 – 0xF0092F`: Порты сетевого сопроцессора (HPS/ESP32 мост: Ping, TCP, DNS, HTTP/HTTPS-парсер).
+
+## 8. Джойстики и системная конфигурация (`0xF00930 .. 0xF00936`)
+
+Для прямой совместимости с шинами `joystick_0[15:0]` / `joystick_1[15:0]` ядра **MiSTer FPGA** и стандартом **Kempston Joystick** выделены следующие регистры:
+
+| Адрес | Имя | Доступ | Описание |
+| :--- | :--- | :--- | :--- |
+| `0xF00930` | `JOY1_IN` | R (16-bit) | Порт 1: бит 0=Right, 1=Left, 2=Down, 3=Up, 4=Fire1(A), 5=Fire2(B), 6=Fire3(X), 7=Fire4(Y), 8=Start, 9=Select, 10=L, 11=R |
+| `0xF00932` | `JOY2_IN` | R (16-bit) | Порт 2: аналогичная битовая маска (`joystick_1[15:0]`) |
+| `0xF00934` | `CFG_VIDEO` | R/W (8-bit) | Бит 0=Scanlines, Бит 1=Hide Border (640x480), Бит 2=Fullscreen, Биты 3..4=Scale (`0=2x, 1=1x, 2=3x`) |
+| `0xF00935` | `CFG_JOY1` | R/W (8-bit) | Источник ввода JOY1 (`0=Auto, 1=Gamepad, 2=Arrows, 3=QAOP, 4=WASD`) |
+| `0xF00936` | `CFG_JOY2` | R/W (8-bit) | Источник ввода JOY2 (`0=Auto, 1=Gamepad, 2=Arrows, 3=QAOP, 4=WASD`) |
+
+## 8. Джойстики и системная конфигурация (`0xF00930 .. 0xF00936`)
+
+Для прямой совместимости с шинами `joystick_0[31:0]` / `joystick_1[31:0]` ядра **MiSTer FPGA** (`CONF_STR`: `J1,A,B,C,X,Y,Z,Start,Mode;`) и стандартом **Kempston Joystick** выделены следующие регистры:
+
+| Адрес | Имя | Доступ | Описание |
+| :--- | :--- | :--- | :--- |
+| `0xF00930` | `JOY1_IN` | R (16-bit) | Порт 1: бит 0=Right, 1=Left, 2=Down, 3=Up, 4=A(Fire1), 5=B(Fire2), 6=X(Fire3), 7=Y(Fire4), 8=Start, 9=Select/Mode, 10=L, 11=R, 12=C, 13=Z |
+| `0xF00932` | `JOY2_IN` | R (16-bit) | Порт 2: аналогичная битовая маска (`joystick_1`) |
+| `0xF00934` | `CFG_VIDEO` | R/W (8-bit) | Бит 0=Scanlines, Бит 1=Hide Border (640x480), Бит 2=Fullscreen, Биты 3..4=Scale (`0=2x, 1=1x, 2=3x`) |
+| `0xF00935` | `CFG_JOY1` | R/W (8-bit) | Источник ввода JOY1 (`0=Auto, 1=Gamepad, 2=Arrows, 3=QAOP, 4=WASD`) |
+| `0xF00936` | `CFG_JOY2` | R/W (8-bit) | Источник ввода JOY2 (`0=Auto, 1=Gamepad, 2=Arrows, 3=QAOP, 4=WASD`) |

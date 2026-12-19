@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 #include <SDL2/SDL.h>
+static uint16_t emu_text_ram[8192];
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -102,37 +103,38 @@ void clean_rel_path(char *clean, const char *raw, int *has_dot) {
     clean[j] = 0;
 }
 
-void make_path(char *dst, const char *raw, int is_disk) {
+void make_path(char *dst, size_t dsz, const char *raw, int is_disk) {
     char clean[64]; int has_dot = 0;
     clean_rel_path(clean, raw, &has_dot);
     if (!clean[0]) strcpy(clean, "NONAME");
-    if (has_dot) sprintf(dst, "/mnt/f/MySpectrum32/%s/%s", is_disk ? "disk" : "tape", clean);
-    else if (is_disk) sprintf(dst, "/mnt/f/MySpectrum32/disk/%s.BAS", clean);
-    else sprintf(dst, "/mnt/f/MySpectrum32/tape/%s.TAP", clean);
+    if (has_dot) snprintf(dst, dsz, "/mnt/f/MySpectrum32/%s/%s", is_disk ? "disk" : "tape", clean);
+    else if (is_disk) snprintf(dst, dsz, "/mnt/f/MySpectrum32/disk/%s.BAS", clean);
+    else snprintf(dst, dsz, "/mnt/f/MySpectrum32/tape/%s.TAP", clean);
 }
 
 void handle_io_cmd(uint8_t cmd) {
+    io[0x91C] = 0xFF;
     uint32_t nptr = r32(io, 0x910), bptr = r32(io, 0x914), len = r32(io, 0x918);
     int is_disk = (io[0x91D] == 1);
     char raw[64] = {0}, path[180], clean_dir[64] = {0};
-    if (nptr >= 0x100000 && nptr < 0x500000) memcpy(raw, &ram[nptr - 0x100000], 63);
-    make_path(path, raw, is_disk);
+    if (nptr >= 0x100000 && nptr < 0x600000) memcpy(raw, &ram[nptr - 0x100000], 63);
+    make_path(path, sizeof(path), raw, is_disk);
     clean_rel_path(clean_dir, raw, NULL);
 
-    if (cmd == 1 && bptr >= 0x100000 && bptr + len <= 0x500000) {
+    if (cmd == 1 && bptr >= 0x100000 && bptr + len <= 0x600000) {
         FILE *f = fopen(path, "wb");
         if (f) { fwrite(&ram[bptr - 0x100000], 1, len, f); fclose(f); }
-    } else if (cmd == 2 && bptr >= 0x100000 && bptr < 0x500000) {
+    } else if (cmd == 2 && bptr >= 0x100000 && bptr < 0x600000) {
         FILE *f = fopen(path, "rb");
         if (f) {
-            size_t max_r = 0x500000 - bptr; if (max_r > 1) max_r--;
+            size_t max_r = 0x600000 - bptr; if (max_r > 1) max_r--;
             size_t n = fread(&ram[bptr - 0x100000], 1, max_r, f);
-            ram[bptr - 0x100000 + n] = 0; fclose(f); w32(io, 0x918, (uint32_t)n);
+            if (!strstr(path, ".BIN") && !strstr(path, ".bin")) ram[bptr - 0x100000 + n] = 0; fclose(f); w32(io, 0x918, (uint32_t)n);
         } else { ram[bptr - 0x100000] = 0; w32(io, 0x918, 0xFFFFFFFF); }
-    } else if (cmd == 3 && bptr >= 0x100000 && bptr < 0x500000) {
+    } else if (cmd == 3 && bptr >= 0x100000 && bptr < 0x600000) {
         char dpath[180], item_path[360];
-        if (is_disk && clean_dir[0]) sprintf(dpath, "/mnt/f/MySpectrum32/disk/%s", clean_dir);
-        else strcpy(dpath, is_disk ? "/mnt/f/MySpectrum32/disk" : "/mnt/f/MySpectrum32/tape");
+        if (is_disk && clean_dir[0]) snprintf(dpath, sizeof(dpath), "/mnt/f/MySpectrum32/disk/PROGRAMM/%s", clean_dir);
+        else strcpy(dpath, is_disk ? "/mnt/f/MySpectrum32/disk/PROGRAMM" : "/mnt/f/MySpectrum32/tape");
         DIR *d = opendir(dpath);
         char *out = (char *)&ram[bptr - 0x100000]; out[0] = 0;
         if (d) {
@@ -151,22 +153,23 @@ void handle_io_cmd(uint8_t cmd) {
         if (!out[0]) strcpy(out, is_disk ? "(Folder is empty)" : "(Tape is empty)");
     } else if (cmd == 4) {
         char raw_target[180];
-        if (is_disk && clean_dir[0]) sprintf(raw_target, "/mnt/f/MySpectrum32/disk/%s", clean_dir);
+        if (is_disk && clean_dir[0]) snprintf(raw_target, sizeof(raw_target), "/mnt/f/MySpectrum32/disk/PROGRAMM/%s", clean_dir);
         else strcpy(raw_target, path);
         if (remove(raw_target) != 0) rmdir(raw_target);
     } else if (cmd == 6 && is_disk && clean_dir[0]) {
         char mkp[180];
-        sprintf(mkp, "/mnt/f/MySpectrum32/disk/%s", clean_dir);
+        snprintf(mkp, sizeof(mkp), "/mnt/f/MySpectrum32/disk/PROGRAMM/%s", clean_dir);
         mkdir(mkp, 0777);
-    } else if (cmd == 7 && is_disk && clean_dir[0] && bptr >= 0x100000 && bptr < 0x500000) {
+    } else if (cmd == 7 && is_disk && clean_dir[0] && bptr >= 0x100000 && bptr < 0x600000) {
         char old_p[180], new_p[180], new_clean[64] = {0};
         clean_rel_path(new_clean, (const char *)&ram[bptr - 0x100000], NULL);
         if (new_clean[0]) {
-            sprintf(old_p, "/mnt/f/MySpectrum32/disk/%s", clean_dir);
-            sprintf(new_p, "/mnt/f/MySpectrum32/disk/%s", new_clean);
+            snprintf(old_p, sizeof(old_p), "/mnt/f/MySpectrum32/disk/PROGRAMM/%s", clean_dir);
+            snprintf(new_p, sizeof(new_p), "/mnt/f/MySpectrum32/disk/PROGRAMM/%s", new_clean);
             rename(old_p, new_p);
         }
     }
+    io[0x91C] = 0x00;
 }
 
 static int net_sock = -1;
@@ -365,7 +368,7 @@ void handle_net_cmd(uint8_t cmd) {
     uint32_t len      = r32(io, 0x92A);
 
     char host[128] = {0};
-    if (host_ptr >= 0x100000 && host_ptr < 0x500000) {
+    if (host_ptr >= 0x100000 && host_ptr < 0x600000) {
         strncpy(host, (char *)&ram[host_ptr - 0x100000], 127);
     }
 
@@ -408,12 +411,12 @@ void handle_net_cmd(uint8_t cmd) {
             io[0x92E] = 1;
         }
     } else if (cmd == 3) { // TCP SEND
-        if (net_sock < 0 || buf_ptr < 0x100000 || buf_ptr + len > 0x500000) { io[0x92E] = 0xFF; return; }
+        if (net_sock < 0 || buf_ptr < 0x100000 || buf_ptr + len > 0x600000) { io[0x92E] = 0xFF; return; }
         ssize_t sent = send(net_sock, &ram[buf_ptr - 0x100000], len, 0);
         w32(io, 0x92A, sent > 0 ? (uint32_t)sent : 0);
         io[0x92E] = (sent >= 0) ? 1 : 0xFF;
     } else if (cmd == 4) { // TCP RECV
-        if (net_sock < 0 || buf_ptr < 0x100000 || buf_ptr + len > 0x500000) { io[0x92E] = 0xFF; return; }
+        if (net_sock < 0 || buf_ptr < 0x100000 || buf_ptr + len > 0x600000) { io[0x92E] = 0xFF; return; }
         ssize_t recvd = recv(net_sock, &ram[buf_ptr - 0x100000], len, 0);
         if (recvd > 0) {
             w32(io, 0x92A, (uint32_t)recvd);
@@ -431,7 +434,7 @@ void handle_net_cmd(uint8_t cmd) {
         io[0x92E] = 0;
     } else if (cmd == 6) { // NSLOOKUP (DNS resolve)
         struct hostent *he = gethostbyname(host);
-        if (!he || buf_ptr < 0x100000 || buf_ptr + 256 > 0x500000) {
+        if (!he || buf_ptr < 0x100000 || buf_ptr + 256 > 0x600000) {
             io[0x92E] = 0xFF;
             return;
         }
@@ -448,7 +451,7 @@ void handle_net_cmd(uint8_t cmd) {
     } else if (cmd == 8) { // HTTP/HTTPS WEB FETCH
         fetch_and_parse_web(host);
     } else if (cmd == 7) { // ARP table
-        if (buf_ptr < 0x100000 || buf_ptr + 4096 > 0x500000) { io[0x92E] = 0xFF; return; }
+        if (buf_ptr < 0x100000 || buf_ptr + 4096 > 0x600000) { io[0x92E] = 0xFF; return; }
         char *out = (char *)&ram[buf_ptr - 0x100000];
         out[0] = 0;
         FILE *fp = popen("arp.exe -a 2>/dev/null || ip neigh 2>/dev/null", "r");
@@ -464,55 +467,179 @@ void handle_net_cmd(uint8_t cmd) {
     }
 }
 
+
 void handle_dma_cmd(uint8_t cmd) {
     uint32_t src = r32(io, 0x10), dst = r32(io, 0x14), len = r32(io, 0x18);
-    uint8_t val = io[0x1C];
-    if (cmd == 1 && dst >= 0x100000 && dst + len <= 0x500000) {
+    uint8_t val = io[0x1D];
+    if (cmd == 1 && dst >= 0x100000 && dst + len <= 0x600000) {
         memset(&ram[dst - 0x100000], val, len);
         if (dst < 0x200000) vram_dirty = 1;
-    } else if (cmd == 2 && src >= 0x100000 && src + len <= 0x500000 && dst >= 0x100000 && dst + len <= 0x500000) {
+    } else if (cmd == 2 && src >= 0x100000 && src + len <= 0x600000 && dst >= 0x100000 && dst + len <= 0x600000) {
         memmove(&ram[dst - 0x100000], &ram[src - 0x100000], len);
         if (dst < 0x200000) vram_dirty = 1;
     }
+    io[0x1F] = 0;
 }
 
+static void cfg_save(void);
 unsigned int m68k_read_memory_8(unsigned int a){
     if(a<0x40000) return rom[a];
-    if(a>=0x100000 && a<0x500000) return ram[a-0x100000];
+    if(a>=0x100000 && a<0x600000) return ram[a-0x100000];
     if(a==0xF00900){ uint8_t c = kpop(); if(!c) cpu_yield = 1; return c; }
     if(a>=0xF00000 && a<0xF10000) return io[a-0xF00000];
     return 0;
 }
 unsigned int m68k_read_memory_16(unsigned int a){
     if(a<0x40000) return r16(rom,a);
-    if(a>=0x100000 && a<0x500000) return r16(ram,a-0x100000);
+    if(a>=0x100000 && a<0x600000) return r16(ram,a-0x100000);
+    if(a>=0xF10000 && a<0xF14000) return emu_text_ram[(a-0xF10000)>>1];
     if(a>=0xF00000 && a<0xF10000) return r16(io,a-0xF00000);
     return 0;
 }
 unsigned int m68k_read_memory_32(unsigned int a){
     if(a<0x40000) return r32(rom,a);
-    if(a>=0x100000 && a<0x500000) return r32(ram,a-0x100000);
+    if(a>=0x100000 && a<0x600000) return r32(ram,a-0x100000);
     if(a>=0xF00000 && a<0xF10000) return r32(io,a-0xF00000);
     return 0;
 }
 void m68k_write_memory_8(unsigned int a, unsigned int v){
-    if(a>=0x100000 && a<0x500000){ ram[a-0x100000]=v; if(a<0x480000) vram_dirty=1; }
-    else if(a>=0xF00000 && a<0xF10000){ io[a-0xF00000]=v; if(a<0xF00700) vram_dirty=1; if(a==0xF0001F) handle_dma_cmd(v); else if(a==0xF0091C) handle_io_cmd(v); else if(a==0xF0092F) handle_net_cmd(v); else if(a>=0xF00710 && a<0xF00720) snd_write_ay(0, a-0xF00710, v); else if(a>=0xF00720 && a<0xF00730) snd_write_ay(1, a-0xF00720, v); }
+    if(a>=0x100000 && a<0x600000){ ram[a-0x100000]=v; if(a<0x480000) vram_dirty=1; }
+    else if(a>=0xF00000 && a<0xF10000){ io[a-0xF00000]=v; if(a<0xF00700) vram_dirty=1; if(a==0xF0001F) handle_dma_cmd(v); else if(a==0xF0091C) handle_io_cmd(v); else if(a==0xF0092F) handle_net_cmd(v); else if(a>=0xF00934 && a<=0xF00937){ vram_dirty=1; cfg_save(); } else if(a>=0xF00710 && a<0xF00720) snd_write_ay(0, a-0xF00710, v); else if(a>=0xF00720 && a<0xF00730) snd_write_ay(1, a-0xF00720, v); }
 }
 void m68k_write_memory_16(unsigned int a, unsigned int v){
-    if(a>=0x100000 && a<0x500000){ w16(ram,a-0x100000,v); if(a<0x480000) vram_dirty=1; }
-    else if(a>=0xF00000 && a<0xF10000){ w16(io,a-0xF00000,v); if(a<0xF00700) vram_dirty=1; }
+    if(a>=0x100000 && a<0x600000){ w16(ram,a-0x100000,v); if(a<0x480000) vram_dirty=1; }
+    else if(a>=0xF10000 && a<0xF14000){ emu_text_ram[(a-0xF10000)>>1] = (uint16_t)v; vram_dirty = 1; }
+    else if(a>=0xF00000 && a<0xF10000){ m68k_write_memory_8(a, (v>>8)&0xFF); m68k_write_memory_8(a+1, v&0xFF); }
 }
 void m68k_write_memory_32(unsigned int a, unsigned int v){
-    if(a>=0x100000 && a<0x500000){ w32(ram,a-0x100000,v); if(a<0x480000) vram_dirty=1; }
+    if(a>=0x100000 && a<0x600000){ w32(ram,a-0x100000,v); if(a<0x480000) vram_dirty=1; }
     else if(a>=0xF00000 && a<0xF10000){ w32(io,a-0xF00000,v); if(a<0xF00700) vram_dirty=1; }
 }
+
+static SDL_GameController *gpad[2] = {NULL, NULL};
+static uint8_t last_cfg_video = 0xFF;
+
+static void cfg_save(void) {
+    FILE *cf = fopen("/mnt/f/MySpectrum32/disk/SYSTEM.CFG", "wb");
+    if (cf) {
+        uint8_t buf[4] = { io[0x934], io[0x935], io[0x936], 0x68 };
+        fwrite(buf, 1, 4, cf);
+        fclose(cf);
+    }
+}
+static void cfg_load(void) {
+    FILE *cf = fopen("/mnt/f/MySpectrum32/disk/SYSTEM.CFG", "rb");
+    if (cf) {
+        uint8_t buf[4] = {0};
+        if (fread(buf, 1, 4, cf) == 4 && buf[3] == 0x68) {
+            io[0x934] = buf[0];
+            io[0x935] = buf[1];
+            io[0x936] = buf[2];
+        }
+        fclose(cf);
+    }
+}
+static void scan_controllers(void) {
+    for (int i = 0; i < 2; i++) {
+        if (gpad[i] && !SDL_GameControllerGetAttached(gpad[i])) {
+            SDL_GameControllerClose(gpad[i]);
+            gpad[i] = NULL;
+        }
+    }
+    int n = SDL_NumJoysticks();
+    for (int i = 0; i < n; i++) {
+        if (!SDL_IsGameController(i)) continue;
+        SDL_JoystickID jid = SDL_JoystickGetDeviceInstanceID(i);
+        if ((gpad[0] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gpad[0])) == jid) ||
+            (gpad[1] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gpad[1])) == jid)) continue;
+        if (!gpad[0]) gpad[0] = SDL_GameControllerOpen(i);
+        else if (!gpad[1]) gpad[1] = SDL_GameControllerOpen(i);
+    }
+}
+#include <pthread.h>
+static volatile uint16_t win_pad_state[2] = {0, 0};
+static void *winpad_thread(void *arg) {
+    (void)arg;
+    FILE *fp = popen("/mnt/f/MySpectrum32/emu/winpad.exe 2>/dev/null", "r");
+    if (!fp) return NULL;
+    char line[64];
+    unsigned int a = 0, b = 0;
+    while (fgets(line, sizeof(line), fp)) {
+        if (sscanf(line, "%x %x", &a, &b) == 2) {
+            win_pad_state[0] = (uint16_t)a;
+            win_pad_state[1] = (uint16_t)b;
+        }
+    }
+    pclose(fp);
+    return NULL;
+}
+static void start_winpad(void) {
+    static int started = 0;
+    if (!started) {
+        started = 1;
+        if (access("/mnt/f/MySpectrum32/emu/winpad.exe", X_OK) != 0) return;
+        pthread_t th;
+        if (pthread_create(&th, NULL, winpad_thread, NULL) == 0) pthread_detach(th);
+    }
+}
+static uint16_t read_pad_hw(int idx) {
+    start_winpad();
+    SDL_GameController *c = gpad[idx];
+    if (!c || !SDL_GameControllerGetAttached(c)) return win_pad_state[idx & 1];
+    uint16_t m = 0;
+    int16_t lx = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX);
+    int16_t ly = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || lx > 10000)  m |= (1 << 0);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_LEFT)  || lx < -10000) m |= (1 << 1);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_DOWN)  || ly > 10000)  m |= (1 << 2);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_UP)    || ly < -10000) m |= (1 << 3);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_A))             m |= (1 << 4);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_B))             m |= (1 << 5);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_X))             m |= (1 << 6);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_Y))             m |= (1 << 7);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_START))         m |= (1 << 8);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_BACK))          m |= (1 << 9);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_LEFTSHOULDER))  m |= (1 << 10);
+    if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) m |= (1 << 11);
+    return m | win_pad_state[idx & 1];
+}
+static uint16_t read_kbd_joy(const uint8_t *ks, uint8_t mode) {
+    uint16_t m = 0;
+    if (mode == 0 || mode == 2) {
+        if (ks[SDL_SCANCODE_RIGHT]) m |= (1 << 0);
+        if (ks[SDL_SCANCODE_LEFT])  m |= (1 << 1);
+        if (ks[SDL_SCANCODE_DOWN])  m |= (1 << 2);
+        if (ks[SDL_SCANCODE_UP])    m |= (1 << 3);
+        if (ks[SDL_SCANCODE_SPACE] || ks[SDL_SCANCODE_RALT] || ks[SDL_SCANCODE_RCTRL]) m |= (1 << 4);
+        if (ks[SDL_SCANCODE_Z])     m |= (1 << 5);
+        if (ks[SDL_SCANCODE_X])     m |= (1 << 6);
+        if (ks[SDL_SCANCODE_RETURN])m |= (1 << 8);
+    } else if (mode == 3) {
+        if (ks[SDL_SCANCODE_P]) m |= (1 << 0);
+        if (ks[SDL_SCANCODE_O]) m |= (1 << 1);
+        if (ks[SDL_SCANCODE_A]) m |= (1 << 2);
+        if (ks[SDL_SCANCODE_Q]) m |= (1 << 3);
+        if (ks[SDL_SCANCODE_M] || ks[SDL_SCANCODE_SPACE]) m |= (1 << 4);
+        if (ks[SDL_SCANCODE_N]) m |= (1 << 5);
+        if (ks[SDL_SCANCODE_B]) m |= (1 << 6);
+    } else if (mode == 4) {
+        if (ks[SDL_SCANCODE_D]) m |= (1 << 0);
+        if (ks[SDL_SCANCODE_A]) m |= (1 << 1);
+        if (ks[SDL_SCANCODE_S]) m |= (1 << 2);
+        if (ks[SDL_SCANCODE_W]) m |= (1 << 3);
+        if (ks[SDL_SCANCODE_J] || ks[SDL_SCANCODE_SPACE]) m |= (1 << 4);
+        if (ks[SDL_SCANCODE_K]) m |= (1 << 5);
+        if (ks[SDL_SCANCODE_L]) m |= (1 << 6);
+    }
+    return m;
+}
+
 int nmi_ack_cb(int int_level) {
     if (int_level == 7) m68k_set_irq(0);
     return M68K_INT_ACK_AUTOVECTOR;
 }
 void do_hw_reset(void) {
-    memset(io, 0, sizeof(io));
+    uint8_t c_v=io[0x934], c_j1=io[0x935], c_j2=io[0x936]; memset(io, 0, sizeof(io)); io[0x934]=c_v; io[0x935]=c_j1; io[0x936]=c_j2;
     kh = kt = 0;
     for (int i = 0; i < 16; i++) { snd_write_ay(0, i, 0); snd_write_ay(1, i, 0); }
     m68k_set_irq(0);
@@ -521,13 +648,14 @@ void do_hw_reset(void) {
     vram_dirty = 1;
 }
 
+static int load_hex_font16 = 1;
 int main(int argc, char **argv){
     FILE *f=fopen("/mnt/f/MySpectrum32/rom/boot.rom","rb");
     if(!f) return 1;
     fread(rom,1,sizeof(rom),f); fclose(f);
     m68k_init(); m68k_set_cpu_type(M68K_CPU_TYPE_68000); m68k_pulse_reset();
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) < 0) printf("SDL_Init ERR: %s\n", SDL_GetError());
-    sound_init();
+    cfg_load(); if (    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) < 0) printf("SDL_Init ERR: %s\n", SDL_GetError());
+    sound_init(); scan_controllers();
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
     SDL_Window *w=SDL_CreateWindow("MySpectrum68 [ALT-DOS 68]  |  Ctrl+BkSp: RESET  |  F11: NMI",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1408,1088,SDL_WINDOW_RESIZABLE);
     SDL_ShowCursor(SDL_DISABLE);
@@ -551,7 +679,7 @@ int main(int argc, char **argv){
 
     while(run){
         while(SDL_PollEvent(&e)){
-            if(e.type==SDL_QUIT) run=0;
+            if(e.type==SDL_QUIT) run=0; else if(e.type==SDL_CONTROLLERDEVICEADDED || e.type==SDL_CONTROLLERDEVICEREMOVED) scan_controllers();
             else if(e.type==SDL_WINDOWEVENT && e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED) (void)w;
             else if(e.type==SDL_MOUSEMOTION || e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP){
                 int wx = (e.type==SDL_MOUSEMOTION) ? e.motion.x : e.button.x;
@@ -559,8 +687,9 @@ int main(int argc, char **argv){
                 // Пересчёт из окна 1056x816 (704x544 с бордюром 32px) в 640x480
                 float lx = (float)wx, ly = (float)wy;
                 SDL_RenderWindowToLogical(ren, wx, wy, &lx, &ly);
-                int mx = (int)lx - 32;
-                int my = (int)ly - 32;
+                int b_off = (io[0x934] & 2) ? 0 : 32;
+                int mx = (int)lx - b_off;
+                int my = (int)ly - b_off;
                 if(mx < 0) mx = 0; if(mx > 639) mx = 639;
                 if(my < 0) my = 0; if(my > 479) my = 479;
                 w16(io, 0x904, (uint16_t)mx);
@@ -581,6 +710,7 @@ int main(int argc, char **argv){
             else if(e.type==SDL_KEYDOWN){ 
                 SDL_Scancode sc = e.key.keysym.scancode;
                 const uint8_t *ks = SDL_GetKeyboardState(NULL);
+
                 int sh = ks[SDL_SCANCODE_LSHIFT] || ks[SDL_SCANCODE_RSHIFT] || ((e.key.keysym.mod & KMOD_SHIFT)!=0);
                 int ctrl = ks[SDL_SCANCODE_LCTRL] || ks[SDL_SCANCODE_RCTRL] || ((e.key.keysym.mod & KMOD_CTRL)!=0);
                 int alt = ks[SDL_SCANCODE_LALT] || ks[SDL_SCANCODE_RALT] || ((e.key.keysym.mod & KMOD_ALT)!=0);
@@ -656,6 +786,14 @@ int main(int argc, char **argv){
             }
         }
         const uint8_t *ks = SDL_GetKeyboardState(NULL);
+        {
+            uint8_t m1 = io[0x935], m2 = io[0x936];
+            uint16_t j1 = ((m1 == 0 || m1 == 1) ? read_pad_hw(0) : 0) | ((m1 != 1) ? read_kbd_joy(ks, m1) : 0);
+            uint16_t j2 = ((m2 == 0 || m2 == 1) ? read_pad_hw(1) : 0) | ((m2 >= 2) ? read_kbd_joy(ks, m2) : 0);
+            w16(io, 0x930, j1);
+            w16(io, 0x932, j2);
+        }
+        const uint8_t *_ks_unused = ks;
         uint8_t pad = 0;
         if (ks[SDL_SCANCODE_LEFT]  || ks[SDL_SCANCODE_A]) pad |= 1;
         if (ks[SDL_SCANCODE_RIGHT] || ks[SDL_SCANCODE_D]) pad |= 2;
@@ -683,7 +821,7 @@ int main(int argc, char **argv){
                 uint16_t scr_x = r16(io, 0x20), scr_y = r16(io, 0x22), stride = r16(io, 0x24);
                 if (stride < 640) stride = 640;
                 uint32_t a = vb + (uint32_t)(y - 32 + scr_y) * stride + scr_x;
-                if (a >= 0x100000 && a + 640 <= 0x500000) {
+                if (a >= 0x100000 && a + 640 <= 0x600000) {
                     const uint8_t *src = &ram[a - 0x100000];
                     for (int x = 0; x < 640; x++) dst[32 + x] = pal[src[x]];
                 }
@@ -713,8 +851,62 @@ int main(int argc, char **argv){
                 }
             }
         }
-        SDL_UpdateTexture(tex, NULL, px, 704 * 4); SDL_SetRenderDrawColor(ren, 12, 16, 28, 255); SDL_RenderClear(ren); SDL_RenderCopy(ren, tex, NULL, NULL); draw_fullscreen_sidebars(ren, w, ru_layout); SDL_RenderPresent(ren);
-        SDL_Delay(4);
+        
+        uint8_t tmode = io[0x07] & 7;
+        uint8_t t_sz = tmode & 3;
+        uint8_t t_tr = (tmode >> 2) & 1;
+        if (t_sz != 0) {
+            for (int py_scr = 0; py_scr < 480; py_scr++) {
+                for (int px_scr = 0; px_scr < 640; px_scr++) {
+                    int col = (t_sz == 3) ? (px_scr >> 4) : (px_scr >> 3);
+                    int row = (t_sz == 2) ? (py_scr >> 3) : (py_scr >> 4);
+                    int stride = (t_sz == 3) ? 40 : 80;
+                    uint16_t cell = emu_text_ram[row * stride + col];
+                    uint8_t ch = cell & 0xFF;
+                    uint8_t fg = (cell >> 8) & 0x0F;
+                    uint8_t bg = (cell >> 12) & 0x0F;
+                    int gx = (t_sz == 3) ? ((px_scr >> 1) & 7) : (px_scr & 7);
+                    uint8_t fbyte = (t_sz == 1) ? font16[ch][py_scr & 15] :
+                                    (t_sz == 2) ? font8[ch][py_scr & 7] : font8[ch][(py_scr >> 1) & 7];
+                    int bit_on = (fbyte & (0x80 >> gx)) != 0;
+                    if (!t_tr || bit_on || bg != 0) {
+                        uint8_t cidx = bit_on ? fg : bg;
+                        px[(py_scr + 32) * 704 + (px_scr + 32)] = r32(io, 0x100 + cidx * 4);
+                    }
+                }
+            }
+        }
+
+        uint8_t cfg_v = io[0x934];
+        if (cfg_v != last_cfg_video) {
+            last_cfg_video = cfg_v;
+            int no_border = (cfg_v & 2) != 0;
+            SDL_RenderSetLogicalSize(ren, no_border ? 640 : 704, no_border ? 480 : 544);
+            int want_fs = (cfg_v & 4) != 0;
+            int is_fs = (SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
+            if (want_fs != is_fs) SDL_SetWindowFullscreen(w, want_fs ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+            if (!want_fs) {
+                int sc_mode = (cfg_v >> 3) & 3;
+                int mul = (sc_mode == 1) ? 1 : (sc_mode == 2 ? 3 : 2);
+                SDL_SetWindowSize(w, (no_border ? 640 : 704) * mul, (no_border ? 480 : 544) * mul);
+            }
+        }
+        SDL_UpdateTexture(tex, NULL, px, 704 * 4);
+        SDL_SetRenderDrawColor(ren, 12, 16, 28, 255);
+        SDL_RenderClear(ren);
+        SDL_Rect src_rc = (cfg_v & 2) ? (SDL_Rect){32, 32, 640, 480} : (SDL_Rect){0, 0, 704, 544};
+        SDL_RenderCopy(ren, tex, &src_rc, NULL);
+        if (cfg_v & 1) {
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 95);
+            int lh = (cfg_v & 2) ? 480 : 544;
+            int lw = (cfg_v & 2) ? 640 : 704;
+            for (int sy = 0; sy < lh; sy += 2) SDL_RenderDrawLine(ren, 0, sy, lw, sy);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+        }
+        draw_fullscreen_sidebars(ren, w, ru_layout);
+        SDL_RenderPresent(ren);
+        SDL_Delay(1);
     }
     SDL_Quit(); return 0;
 }

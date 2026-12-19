@@ -6,6 +6,20 @@
 
 #define VIDEO_BASE   (*(volatile uint32_t *)0xF00000)
 #define BORDER_COLOR (*(volatile uint8_t  *)0xF00004)
+#define TEXT_MODE    (*(volatile uint16_t *)0xF00006)
+#define SCROLL_X     (*(volatile uint16_t *)0xF00008)
+#define SCROLL_Y     (*(volatile uint16_t *)0xF0000A)
+#define DMA_SRC      (*(volatile uint32_t *)0xF00010)
+#define DMA_DST      (*(volatile uint32_t *)0xF00014)
+#define DMA_LEN      (*(volatile uint32_t *)0xF00018)
+#define DMA_MODE     (*(volatile uint16_t *)0xF0001C)
+#define DMA_CTRL     (*(volatile uint16_t *)0xF0001E)
+#define TEXT_RAM     ((volatile uint16_t *)0xF10000)
+#define JOY1_IN    (*(volatile uint16_t *)0xF00930)
+#define JOY2_IN    (*(volatile uint16_t *)0xF00932)
+#define CFG_VIDEO  (*(volatile uint8_t  *)0xF00934)
+#define CFG_JOY1   (*(volatile uint8_t  *)0xF00935)
+#define CFG_JOY2   (*(volatile uint8_t  *)0xF00936)
 #define PALETTE      ((volatile uint32_t *)0xF00100)
 
 static const uint32_t pal[16] = {
@@ -13,7 +27,7 @@ static const uint32_t pal[16] = {
     0x000000, 0x0000FF, 0xFF0000, 0xFF00FF, 0x00FF00, 0x00FFFF, 0xFFFF00, 0xFFFFFF
 };
 
-uint8_t *vram = (uint8_t *)0x110000;
+uint8_t *vram = (uint8_t *)0x120000;
 int cx = 0, cy = 0, fmode = 1, ink = 0, paper = 7;
 int win_x = 0, win_y = 0, win_w = 640, win_h = 480;
 
@@ -22,12 +36,25 @@ int char_h(void) { return (fmode == 2) ? 8 : 16; }
 
 void init_box_chars(void);
 static int box_inited = 0;
+static int hw_text_avail = -1;
+static int check_hw_text(void) { if (hw_text_avail < 0) { uint16_t s = TEXT_RAM[2399]; TEXT_RAM[2399] = 0xA55A; hw_text_avail = (TEXT_RAM[2399] == 0xA55A) ? 1 : 0; TEXT_RAM[2399] = s; } return hw_text_avail; }
 void cls(void) {
-    if (!box_inited) { init_box_chars(); box_inited = 1; }
+    if (!box_inited) { /* box chars pre-baked in fonts.h */ box_inited = 1; }
     uint32_t fill = (uint32_t)paper * 0x01010101UL;
     if (win_x == 0 && win_y == 0 && win_w == 640 && win_h == 480) {
-        uint32_t *v32 = (uint32_t *)vram;
-        for (int i = 0; i < 76800; i++) v32[i] = fill;
+        uint16_t blank = ((uint16_t)(paper & 0x0F) << 12) | ((uint16_t)(ink & 0x0F) << 8) | 0x20;
+        int cells = (fmode == 2) ? 4080 : ((fmode == 3) ? 1200 : 2400);
+        for (int i = 0; i < cells; i++) TEXT_RAM[i] = blank;
+        TEXT_MODE = check_hw_text() ? ((fmode == 2) ? 2 : ((fmode == 3) ? 3 : 1)) : 0;
+        if ((TEXT_MODE & 3) == 0 || (TEXT_MODE & 4) != 0) {
+            if ((DMA_CTRL & 2) == 0) {
+                DMA_DST = 0x120000; DMA_LEN = 307200; DMA_MODE = (uint16_t)(paper & 0x0F); DMA_CTRL = 1;
+                while (DMA_CTRL & 1) {}
+            } else {
+                uint32_t *v32 = (uint32_t *)vram;
+                for (int i = 0; i < 76800; i++) v32[i] = fill;
+            }
+        }
     } else {
         for (int y = win_y; y < win_y + win_h; y++) {
             int x = win_x, end_x = win_x + win_w;
@@ -41,21 +68,16 @@ void cls(void) {
 }
 
 void putc_xy(int x, int y, char ch, uint8_t fg, uint8_t bg) {
-    uint8_t c = (uint8_t)ch; 
-    if (fmode == 3) {
-        const uint8_t *g = font8[c];
-        for (int r = 0; r < 8; r++) {
-            uint8_t row = g[r];
-            for (int col = 0; col < 8; col++) {
-                uint8_t color = (row & (0x80 >> col)) ? fg : bg;
-                int px = x + col * 2, py = y + r * 2;
-                if (px + 1 < 640 && py + 1 < 480) {
-                    vram[py * 640 + px] = color; vram[py * 640 + px + 1] = color;
-                    vram[(py + 1) * 640 + px] = color; vram[(py + 1) * 640 + px + 1] = color;
-                }
-            }
-        }
-        return;
+    uint8_t c = (uint8_t)ch;
+    uint16_t cell = ((uint16_t)(bg & 0x0F) << 12) | ((uint16_t)(fg & 0x0F) << 8) | c;
+    if (check_hw_text() && (TEXT_MODE & 3) == 1 && (x & 7) == 0 && (y & 15) == 0 && x >= 0 && x < 640 && y >= 0 && y < 480) {
+        TEXT_RAM[(y >> 4) * 80 + (x >> 3)] = cell; return;
+    }
+    if (check_hw_text() && (TEXT_MODE & 3) == 2 && (x & 7) == 0 && (y & 7) == 0 && x >= 0 && x < 640 && y >= 0 && y < 480) {
+        TEXT_RAM[(y >> 3) * 80 + (x >> 3)] = cell; return;
+    }
+    if (check_hw_text() && (TEXT_MODE & 3) == 3 && (x & 15) == 0 && (y & 15) == 0 && x >= 0 && x < 640 && y >= 0 && y < 480) {
+        TEXT_RAM[(y >> 4) * 40 + (x >> 4)] = cell; return;
     }
     int h = (fmode == 2) ? 8 : 16;
     const uint8_t *g = (fmode == 2) ? font8[c] : font16[(uint8_t)c];
@@ -75,11 +97,25 @@ void print(const char *s) {
         if (*s == 10) { cx = 0; cy += ch; }
         else {
             if (cx >= max_cols) { cx = 0; cy += ch; }
-            if (cy + ch > max_h) cls();
+            if (cy + ch > max_h) {
+        if (check_hw_text() && (TEXT_MODE & 3) != 0) {
+            int cols = ((TEXT_MODE & 3) == 3) ? 40 : 80;
+            int rows = max_h / ch;
+            uint16_t blank = ((uint16_t)(paper & 0x0F) << 12) | ((uint16_t)(ink & 0x0F) << 8) | 0x20;
+            for (int r = 0; r < rows - 1; r++)
+                for (int c = 0; c < cols; c++) TEXT_RAM[r * cols + c] = TEXT_RAM[(r + 1) * cols + c];
+            for (int c = 0; c < cols; c++) TEXT_RAM[(rows - 1) * cols + c] = blank;
+        }
+        uint32_t row_bytes = 640 * (uint32_t)ch;
+        uint32_t total_bytes = 640 * (uint32_t)max_h;
+        uint8_t *vptr = (uint8_t *)0x120000;
+        for (uint32_t i = 0; i < total_bytes - row_bytes; i++) vptr[i] = vptr[i + row_bytes];
+        for (uint32_t i = total_bytes - row_bytes; i < total_bytes; i++) vptr[i] = paper;
+        cy = max_h - ch;
+    }
             putc_xy(win_x + cx * cw, win_y + cy, *s, ink, paper);
             cx++;
         }
-        if (cy + ch > max_h) cls();
         s++;
     }
 }
@@ -204,7 +240,7 @@ void flood_fill(int sx, int sy, uint8_t new_c) {
     if (sx < 0 || sx >= 640 || sy < 0 || sy >= 480) return;
     uint8_t old_c = vram[sy * 640 + sx];
     if (old_c == new_c) return;
-    uint32_t *stk = (uint32_t *)0x1C0000; int sp = 0;
+    uint32_t *stk = (uint32_t *)0x500000; int sp = 0;
     stk[sp++] = ((uint32_t)sy << 16) | (uint32_t)sx;
     while (sp > 0 && sp < 65000) {
         uint32_t pt = stk[--sp]; int x = pt & 0xFFFF, y = pt >> 16;

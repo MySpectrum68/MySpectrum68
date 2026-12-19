@@ -1,6 +1,7 @@
 #ifndef MODERN_H
 #define MODERN_H
 
+
 static int mod_line = 0;
 static int mod_col = 0;
 static int mod_top = 0;
@@ -27,17 +28,22 @@ void mod_draw_status(void) {
 }
 
 void mod_draw_row_fast(int r, int clear_bg) {
+    (void)clear_bg;
     int li = mod_top + r;
     int y = 16 + r * 16;
-    if (clear_bg) draw_box(16, y, 623, y + 15, 1);
+    bc_putc(0, y, (char)186, 15, 1); bc_putc(8, y, ' ', 15, 1);
+    bc_putc(624, y, ' ', 15, 1); bc_putc(632, y, (char)186, 15, 1);
     if (li < prog_cnt) {
         const char *t = prog[li].text;
         int len = slen(t);
-        if (len > 75) len = 75;
-        if (len > 0) bc_puts(16, y, t, 15, 1, len);
+        if (len > 76) len = 76;
+        bc_puts(16, y, t, 15, 1, 76);
+        (void)len;
+    } else {
+        bc_puts(16, y, "", 15, 1, 76);
     }
     if (li == mod_line) {
-        int c = mod_col < 75 ? mod_col : 74;
+        int c = mod_col < 76 ? mod_col : 75;
         uint8_t ch = (li < prog_cnt && prog[li].text[c]) ? (uint8_t)prog[li].text[c] : ' ';
         bc_putc(16 + c * 8, y, ch, 0, 14);
     }
@@ -68,13 +74,11 @@ void mod_draw_all(void) {
 
     bc_puts(0, 0, top, 15, 1, 80);
     bc_puts(240, 0, mod_fname, 0, 15, slen(mod_fname));
-    draw_box(0, 16, 639, 447, 1);
-    draw_line(1, 16, 1, 447, 15); draw_line(2, 16, 2, 447, 15);
-    draw_line(5, 16, 5, 447, 15); draw_line(6, 16, 6, 447, 15);
-    draw_line(633, 16, 633, 447, 15); draw_line(634, 16, 634, 447, 15);
-    draw_line(637, 16, 637, 447, 15); draw_line(638, 16, 638, 447, 15);
+    TEXT_MODE = 1;
     for (int r = 0; r < 27; r++) {
-        if (mod_top + r < prog_cnt || r == mod_line - mod_top) mod_draw_row_fast(r, 0);
+        bc_putc(8, 16 + r * 16, ' ', 15, 1);
+        bc_putc(624, 16 + r * 16, ' ', 15, 1);
+        mod_draw_row_fast(r, 0);
     }
     bc_puts(0, 448, bot, 15, 1, 80);
     mod_draw_status();
@@ -130,6 +134,7 @@ void mod_file_dialog(const char *title, int mode) {
 }
 
 void run_modern_basic(void) {
+    fmode = 1; TEXT_MODE = 1;
     uint8_t old_b = BORDER_COLOR;
     BORDER_COLOR = 1;
     mod_draw_all();

@@ -5,8 +5,6 @@
 #include "data.h"
 #include "mouse.h"
 #define KEY_PAD   (*(volatile uint8_t  *)0xF00902)
-#define SCROLL_X  (*(volatile uint16_t *)0xF00020)
-#define SCROLL_Y  (*(volatile uint16_t *)0xF00022)
 #define FB_STRIDE (*(volatile uint16_t *)0xF00024)
 #define SPR_PAT   ((volatile uint8_t   *)0x1E0000)
 #define SPR_OAM   ((volatile uint8_t   *)0xF00500)
@@ -45,8 +43,8 @@ static void kb_spr_clear_all(void) {
     for (int i = 0; i < 64; i++) SPR_OAM[i * 8 + 5] = 0;
 }
 static uint8_t kb_hex_col(char c) {
-    if (c == '1') return 16;
-    if (c == '1') return 16;
+    if (c == '1') return 1;
+    if (c == '1') return 1;
     if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
     if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);
     return 0;
@@ -57,9 +55,9 @@ static void kb_load_tile(int pat, const char *rows[16]) {
             SPR_PAT[pat * 256 + y * 16 + x] = kb_hex_col(rows[y][x]);
 }
 static void kb_build_patterns(void) {
-    *(volatile uint32_t *)(0xF00100 + 16 * 4) = 0x00121212;
-    *(volatile uint32_t *)(0xF00100 + 16 * 4) = 0x00121212;
-    // Колобок 32x32 (TL=0, TR=1, BL=2, BR=3) ? художественный пиксель-арт с бликами и тенями
+    *(volatile uint32_t *)0xF00104 = 0x00121212;
+    *(volatile uint32_t *)0xF00104 = 0x00121212;
+    //  32x32 (TL=0, TR=1, BL=2, BR=3) ? удотве сел-    тенями
     static const char *hero_tl[16] = {
         "................",
         "...........11111",
@@ -170,7 +168,7 @@ static void kb_build_patterns(void) {
     };
     kb_load_tile(0, hero_tl); kb_load_tile(1, hero_tr); kb_load_tile(2, hero_bl_idle); kb_load_tile(3, hero_br_idle);
     kb_load_tile(4, hero_tl); kb_load_tile(5, hero_tr); kb_load_tile(6, hero_bl_step); kb_load_tile(7, hero_br_step);
-    // Дед (12 верх, 13 низ)
+    //  (12 , 13 )
     static const char *ded_t[16] = {
         "....11111111....",
         "...1666666661...",
@@ -208,7 +206,7 @@ static void kb_build_patterns(void) {
         "...1111..1111..."
     };
     kb_load_tile(12, ded_t); kb_load_tile(13, ded_b);
-    // Медведь (14 верх, 15 низ)
+    //  (14 , 15 )
     static const char *bear_t[16] = {
         "..111......111..",
         ".16661111116661.",
@@ -246,7 +244,7 @@ static void kb_build_patterns(void) {
         "................"
     };
     kb_load_tile(14, bear_t); kb_load_tile(15, bear_b);
-    // Кот (16 верх, 17 низ)
+    //  (16 , 17 )
     static const char *cat_t[16] = {
         "..11........11..",
         ".1771......1771.",
@@ -286,7 +284,7 @@ static void kb_build_patterns(void) {
     kb_load_tile(16, cat_t); kb_load_tile(17, cat_b);
 }
 static void kb_build_items_and_props(void) {
-    // Огненный куст (18 верх, 19 низ)
+    //   (18 , 19 )
     static const char *fire_t[16] = {
         ".......1........",
         "......1F1.......",
@@ -324,7 +322,7 @@ static void kb_build_items_and_props(void) {
         "................"
     };
     kb_load_tile(18, fire_t); kb_load_tile(19, fire_b);
-    // Кованые ворота (20 верх, 21 низ)
+    //   (20 , 21 )
     static const char *gate_t[16] = {
         ".11..........11.",
         "1881........1881",
@@ -362,7 +360,7 @@ static void kb_build_items_and_props(void) {
         "1111111111111111"
     };
     kb_load_tile(20, gate_t); kb_load_tile(21, gate_b);
-    // Яблоко (22), Ведро пустое (23), Ведро с водой (24), Мёд (25), Ключ (26), Самовар (27), Зерно (28), Облако (29)
+    //  (22),  тое (23),    (24),  (25),  (26),  (27), рно (28),  (29)
     static const char *apple[16] = {
         ".......1111.....",
         "......1661C1....",
@@ -651,9 +649,9 @@ static void kb_build_env_tiles(void) {
     kb_load_tile(30, t_grass); kb_load_tile(31, t_log_mid); kb_load_tile(42, t_log_l); kb_load_tile(43, t_log_r);
     kb_load_tile(44, t_stone); kb_load_tile(45, t_crystal); kb_load_tile(46, t_water);
     kb_load_tile(47, t_sun); kb_load_tile(48, t_moon);
-    // 1. Ёлка 3x4 (48x64 px, паттерны 60..71) ? 1:1 без масштабирования
+    // 1. Ёлка 3x4 (48x64 px,  60..71) ? 1:1  табров
     kb_meta_box(60, 3, 4, 20, 48, 27, 63, 6);
-    kb_meta_box(60, 3, 4, 19, 48, 19, 63, 16); kb_meta_box(60, 3, 4, 28, 48, 28, 63, 16);
+    kb_meta_box(60, 3, 4, 19, 48, 19, 63, 1); kb_meta_box(60, 3, 4, 28, 48, 28, 63, 1);
     for (int tier = 0; tier < 3; tier++) {
         int y0 = 2 + tier * 13, h = 18 + tier * 2, mw = 11 + tier * 5;
         for (int r = 0; r < h; r++) {
@@ -661,14 +659,14 @@ static void kb_build_env_tiles(void) {
             uint8_t c = (r > h - 4) ? 4 : ((r < 5) ? 12 : 4);
             kb_meta_hline(60, 3, 4, 24 - w, 24 + w, y0 + r, c);
             if (r < h - 3) kb_meta_hline(60, 3, 4, 24 - w + 1, 24, y0 + r, 12);
-            kb_meta_px(60, 3, 4, 24 - w, y0 + r, 16); kb_meta_px(60, 3, 4, 24 + w, y0 + r, 16);
+            kb_meta_px(60, 3, 4, 24 - w, y0 + r, 1); kb_meta_px(60, 3, 4, 24 + w, y0 + r, 1);
         }
-        kb_meta_hline(60, 3, 4, 24 - mw, 24 + mw, y0 + h, 16);
+        kb_meta_hline(60, 3, 4, 24 - mw, 24 + mw, y0 + h, 1);
     }
-    // 2. Берёза 3x4 (48x64 px, паттерны 72..83) ? 1:1 без масштабирования
+    // 2.  3x4 (48x64 px,  72..83) ? 1:1  табров
     kb_meta_box(72, 3, 4, 21, 28, 26, 63, 15);
-    kb_meta_box(72, 3, 4, 20, 28, 20, 63, 16); kb_meta_box(72, 3, 4, 27, 28, 27, 63, 16);
-    for (int y = 32; y < 62; y += 5) kb_meta_hline(72, 3, 4, (y & 2) ? 21 : 24, (y & 2) ? 23 : 26, y, 16);
+    kb_meta_box(72, 3, 4, 20, 28, 20, 63, 1); kb_meta_box(72, 3, 4, 27, 28, 27, 63, 1);
+    for (int y = 32; y < 62; y += 5) kb_meta_hline(72, 3, 4, (y & 2) ? 21 : 24, (y & 2) ? 23 : 26, y, 1);
     for (int dy = -16; dy <= 16; dy++)
         for (int dx = -18; dx <= 18; dx++) {
             int d2 = dx * dx + dy * dy;
@@ -677,46 +675,46 @@ static void kb_build_env_tiles(void) {
                 kb_meta_px(72, 3, 4, 24 + dx, 18 + dy, c);
             }
         }
-    // 3. Избушка Деда 5x4 (80x64 px, паттерны 84..103) ? 1:1 без масштабирования
-    kb_meta_box(84, 5, 4, 54, 4, 62, 20, 8); kb_meta_box(84, 5, 4, 53, 3, 63, 5, 16);
+    // 3. шка  5x4 (80x64 px,  84..103) ? 1:1  табров
+    kb_meta_box(84, 5, 4, 54, 4, 62, 20, 8); kb_meta_box(84, 5, 4, 53, 3, 63, 5, 1);
     kb_meta_box(84, 5, 4, 12, 28, 67, 63, 6);
     for (int y = 28; y <= 63; y += 5) {
-        kb_meta_hline(84, 5, 4, 10, 69, y, 16);
+        kb_meta_hline(84, 5, 4, 10, 69, y, 1);
         kb_meta_hline(84, 5, 4, 11, 68, y + 1, 14);
     }
     for (int r = 0; r < 26; r++) {
         kb_meta_hline(84, 5, 4, 6 + r, 73 - r, 28 - r, (r & 3) ? 2 : 10);
-        kb_meta_px(84, 5, 4, 6 + r, 28 - r, 16); kb_meta_px(84, 5, 4, 73 - r, 28 - r, 16);
+        kb_meta_px(84, 5, 4, 6 + r, 28 - r, 1); kb_meta_px(84, 5, 4, 73 - r, 28 - r, 1);
     }
-    kb_meta_box(84, 5, 4, 24, 37, 39, 52, 16); kb_meta_box(84, 5, 4, 26, 39, 37, 50, 14);
+    kb_meta_box(84, 5, 4, 24, 37, 39, 52, 1); kb_meta_box(84, 5, 4, 26, 39, 37, 50, 14);
     kb_meta_hline(84, 5, 4, 26, 37, 44, 6); kb_meta_box(84, 5, 4, 31, 39, 32, 50, 6);
-    kb_meta_box(84, 5, 4, 48, 38, 60, 63, 16); kb_meta_box(84, 5, 4, 50, 40, 58, 62, 14);
-    // 4. Водяная мельница 4x4 (64x64 px, паттерны 104..119) ? 1:1
+    kb_meta_box(84, 5, 4, 48, 38, 60, 63, 1); kb_meta_box(84, 5, 4, 50, 40, 58, 62, 14);
+    // 4. яна ьни 4x4 (64x64 px,  104..119) ? 1:1
     kb_meta_box(104, 4, 4, 8, 22, 55, 63, 6);
-    for (int y = 22; y <= 63; y += 6) kb_meta_hline(104, 4, 4, 8, 55, y, 16);
+    for (int y = 22; y <= 63; y += 6) kb_meta_hline(104, 4, 4, 8, 55, y, 1);
     for (int r = 0; r < 20; r++) kb_meta_hline(104, 4, 4, 4 + r, 59 - r, 22 - r, 2);
     for (int dy = -15; dy <= 15; dy++) for (int dx = -15; dx <= 15; dx++) {
         int d2 = dx * dx + dy * dy;
         if (d2 <= 225 && d2 >= 36) kb_meta_px(104, 4, 4, 32 + dx, 44 + dy, (d2 > 180) ? 16 : 8);
     }
-    kb_meta_hline(104, 4, 4, 17, 47, 44, 16); kb_meta_box(104, 4, 4, 31, 29, 33, 59, 16);
-    // 5. Хрустальная башня Кащея 4x6 (64x96 px, паттерны 120..143) ? 1:1
+    kb_meta_hline(104, 4, 4, 17, 47, 44, 1); kb_meta_box(104, 4, 4, 31, 29, 33, 59, 1);
+    // 5. тальна   4x6 (64x96 px,  120..143) ? 1:1
     kb_meta_box(120, 4, 6, 12, 28, 51, 95, 8);
-    for (int y = 28; y < 96; y += 8) kb_meta_hline(120, 4, 6, 12, 51, y, 16);
+    for (int y = 28; y < 96; y += 8) kb_meta_hline(120, 4, 6, 12, 51, y, 1);
     for (int r = 0; r < 26; r++) {
         int w = 1 + (r * 22) / 26;
         kb_meta_hline(120, 4, 6, 32 - w, 32 + w, 2 + r, (r < 8) ? 10 : 1);
     }
     kb_meta_box(120, 4, 6, 22, 40, 28, 54, 11); kb_meta_box(120, 4, 6, 35, 40, 41, 54, 11);
-    kb_meta_box(120, 4, 6, 25, 70, 38, 95, 16); kb_meta_box(120, 4, 6, 27, 72, 36, 95, 11);
-    // 6. Дальние холмы 4x2 (144..151) и ночные скалы 4x2 (152..159) ? 1:1
+    kb_meta_box(120, 4, 6, 25, 70, 38, 95, 1); kb_meta_box(120, 4, 6, 27, 72, 36, 95, 11);
+    // 6. ьни хол 4x2 (144..151)   ска 4x2 (152..159) ? 1:1
     for (int r = 0; r < 32; r++) {
         int w = 12 + (r * 20) / 32;
         kb_meta_hline(144, 4, 2, 32 - w, 32 + w, r, (r < 8) ? 12 : 4);
-        kb_meta_px(144, 4, 2, 32 - w, r, 16); kb_meta_px(144, 4, 2, 32 + w, r, 16);
+        kb_meta_px(144, 4, 2, 32 - w, r, 1); kb_meta_px(144, 4, 2, 32 + w, r, 1);
         int mw = 4 + (r * 28) / 32;
         kb_meta_hline(152, 4, 2, 32 - mw, 32 + mw, r, (r < 9) ? 15 : 1);
-        kb_meta_px(152, 4, 2, 32 - mw, r, 16); kb_meta_px(152, 4, 2, 32 + mw, r, 16);
+        kb_meta_px(152, 4, 2, 32 - mw, r, 1); kb_meta_px(152, 4, 2, 32 + mw, r, 1);
     }
 }
 static void kb_blit_meta1x(int sx, int sy, int base, int cols, int rows) {
@@ -757,12 +755,12 @@ static void kb_draw_hero_meta(int sx, int sy, int dir, int wf, int blink) {
     }
 }
 static void kb_dialog(const char *speaker, const char *l1, const char *l2) {
-    *(volatile uint32_t *)0xF00000 = 0x110000; vram = (uint8_t *)0x110000;
+    *(volatile uint32_t *)0xF00000 = 0x120000; vram = (uint8_t *)0x120000;
     kb_spr_clear_all();
     draw_box(70, 140, 570, 260, 1);
     draw_line(70, 140, 570, 140, 14); draw_line(70, 260, 570, 260, 14);
     kb_puts(86, 152, speaker, 14, 1); kb_puts(86, 178, l1, 15, 1); kb_puts(86, 200, l2, 15, 1);
-    kb_puts(86, 232, "[Пробел / Enter - продолжить]", 11, 1);
+    kb_puts(86, 232, "[роб / Enter - род]", 11, 1);
     kb_beep(900, 6, 20);
     for (int c = 0; c < 12; c++) (void)KEY_IN;
     while (1) { uint8_t k = KEY_IN; if (k == 13 || k == 32 || k == 27) break; }
@@ -770,11 +768,11 @@ static void kb_dialog(const char *speaker, const char *l1, const char *l2) {
 typedef struct { int x1, y1, x2, y2; uint8_t col; } KbPlat;
 typedef struct { int room, x, y, id, active; } KbObj;
 static const char * const room_names[6] = {
-    "1. ОПУШКА У ИЗБУШКИ ДЕДА", "2. БЕРЁЗОВАЯ РОЩА ПАСЕЧНИКА", "3. ЛЕСНОЙ РУЧЕЙ И КОЛОДЕЦ",
-    "4. СТАРАЯ ВОДЯНАЯ МЕЛЬНИЦА", "5. ЧЁРНЫЙ МОСТ ЧЕРЕЗ ПРОПАСТЬ", "6. ХРУСТАЛЬНАЯ БАШНЯ КАЩЕЯ"
+    "1.    ", "2.   ", "3.    ",
+    "4.   ", "5. ЁРНЫ   ", "6.   "
 };
 static const char * const item_names[7] = {
-    "Пусто", "Золотое Яблоко", "Пустое Ведро", "Ведро с Водой", "Горшочек Мёда", "Ключ от Моста", "Солнечный Самовар"
+    "", "тое ", "тое ", "  ", "чек ", "  ", " "
 };
 static const KbPlat plats[6][6] = {
     { {0,416,639,447,4}, {40,330,180,346,6}, {240,260,380,276,6}, {440,320,580,336,6}, {0,0,0,0,0}, {0,0,0,0,0} },
@@ -804,10 +802,10 @@ static void kb_blit_tile4x(int sx, int sy, int pat) {
 #define PRE_BG 0x200000UL
 static void kb_prerender_world(void) {
     uint8_t *old_v = vram;
-    vram = (uint8_t *)0x110000;
+    vram = (uint8_t *)0x120000;
     for (int r = 0; r < 6; r++) {
         int night = (r >= 4), cam = r * 640;
-        kb_dma_fill(0x110000 + 640 * 18, 640 * 430, night ? 0 : 13);
+        kb_dma_fill(0x120000 + 640 * 18, 640 * 430, night ? 0 : 13);
         int h_shift = (cam >> 1) & 63;
         for (int hx = -h_shift - 64; hx < 704; hx += 64) kb_blit_meta1x(hx, 384, night ? 152 : 144, 4, 2);
         int tree_cam = (cam * 3) >> 2;
@@ -851,7 +849,7 @@ static void kb_prerender_world(void) {
             }
         }
         for (int y = 18; y < 448; y++) {
-            *(volatile uint32_t *)0xF00010 = 0x110000UL + y * 640;
+            *(volatile uint32_t *)0xF00010 = 0x120000UL + y * 640;
             *(volatile uint32_t *)0xF00014 = PRE_BG + (uint32_t)(y - 18) * WORLD_W + r * 640;
             *(volatile uint32_t *)0xF00018 = 640;
             *(volatile uint8_t  *)0xF0001F = 2;
@@ -862,7 +860,7 @@ static void kb_prerender_world(void) {
 void run_kolobok(void) {
     int saved_fmode = fmode; fmode = 1; mouse_show(0);
     SCROLL_X = 0; SCROLL_Y = 0; FB_STRIDE = 640;
-    *(volatile uint32_t *)0xF00000 = 0x110000;
+    *(volatile uint32_t *)0xF00000 = 0x120000;
     kb_build_patterns(); kb_build_items_and_props(); kb_build_env_tiles();
         kb_prerender_world();
     {
@@ -890,16 +888,16 @@ void run_kolobok(void) {
     kb_load_tile(33, h_face_blink);
     }
     kb_spr_clear_all();
-    kb_dma_fill(0x110000, 640 * 480, 0);
+    kb_dma_fill(0x120000, 640 * 480, 0);
     KbObj objs[20] = {
         {0,120,352,20,1}, {0,490,288,1,1}, {0,290,228,2,1}, {0,80,306,10,1}, {0,540,380,10,1},
         {1,330,358,21,1}, {1,510,156,10,1}, {1,130,306,10,1}, {2,150,216,10,1}, {2,490,226,10,1},
         {3,310,364,22,1}, {3,550,352,23,1}, {3,160,116,10,1}, {3,510,146,10,1},
         {4,520,352,24,1}, {4,190,286,10,1}, {4,410,216,10,1}, {5,298,118,6,1}, {5,130,306,10,1}, {5,460,306,10,1}
     };
-    uint32_t page_buf = 0x160000;
+    uint32_t page_buf = 0x120000;
     int inv[3] = {0, 0, 0}, wx = 60, py = 384, vy = 0, on_ground = 1, coyote = 0, jbuf = 0, dir = 1, stars = 0, energy = 100, tick = 0, wf = 0, cam = 0;
-    kb_dialog("КОЛОБОК 32: ТАЙНА КАМЕННОГО ПОЯСА", "Кащей похитил Солнечный Самовар и запер его в Башне!", "Стрелки - бег/прыжок, Пробел - действие, M - звук, I - сброс");
+    kb_dialog(" 32:   ", "щей тил       шне!", "рел - /ыжо, роб - тви, M - , I - ");
     while (1) {
         tick++;
         int room = wx / 640; if (room < 0) room = 0; if (room > 5) room = 5;
@@ -941,18 +939,18 @@ void run_kolobok(void) {
         kb_dma_fill(page_buf, 640 * 18, 1);
         kb_puts(8, 0, room_names[room], 14, 1);
         char sb[16], eb[16]; int_to_buf(stars, sb);
-        kb_puts(430, 0, "Зёрна:", 11, 1); kb_puts(486, 0, sb, 14, 1);
+        kb_puts(430, 0, "рна:", 11, 1); kb_puts(486, 0, sb, 14, 1);
         int_to_buf(energy, eb);
-        kb_puts(540, 0, "Сила:", 11, 1); kb_puts(588, 0, eb, 12, 1);
+        kb_puts(540, 0, ":", 11, 1); kb_puts(588, 0, eb, 12, 1);
         kb_dma_fill(page_buf + 640 * 448, 640 * 32, 1);
-        kb_puts(8, 456, "Рюкзак:", 14, 1);
+        kb_puts(8, 456, "юкз:", 14, 1);
         for (int s = 0; s < 3; s++) kb_puts(76 + s * 185, 456, item_names[inv[s]], inv[s] ? 15 : 8, 1);
         { uint32_t t = *(volatile uint32_t *)0xF00008; while (*(volatile uint32_t *)0xF00008 == t) {} }
         *(volatile uint32_t *)0xF00000 = page_buf;
-        page_buf = (page_buf == 0x160000) ? 0x110000 : 0x160000;
+        page_buf = 0x120000;
         int moving = 0; uint8_t k = KEY_IN, pad = KEY_PAD;
         if (k == 'm' || k == 'M') { kb_muted = !kb_muted; if (kb_muted) kb_snd_off(); }
-        if (k == 27) { kb_spr_clear_all(); kb_snd_off(); *(volatile uint32_t *)0xF00000 = 0x110000; vram = (uint8_t *)0x110000; fmode = saved_fmode; mouse_show(1); return; }
+        if (k == 27) { kb_spr_clear_all(); kb_snd_off(); *(volatile uint32_t *)0xF00000 = 0x120000; vram = (uint8_t *)0x120000; fmode = saved_fmode; mouse_show(1); return; }
         if ((pad & 1) || k == 19 || k == 'a' || k == 'A') { wx -= 10; dir = -1; moving = 1; }
         if ((pad & 2) || k == 20 || k == 'd' || k == 'D') { wx += 10; dir = 1; moving = 1; }
         if (on_ground) coyote = 6; else if (coyote > 0) coyote--;
@@ -967,7 +965,7 @@ void run_kolobok(void) {
         } else if (k == 32 || k == 13) {
             int acted = 0;
             if (room == 2 && lx >= 230 && lx <= 370) for (int s = 0; s < 3; s++) if (inv[s] == 2) {
-                inv[s] = 3; acted = 1; kb_dialog("ЛЕСНОЙ РУЧЕЙ", "Ты зачерпнул студёной ключевой воды!", "Теперь у тебя есть Ведро с Водой."); break;
+                inv[s] = 3; acted = 1; kb_dialog(" ", " рпн ёной чев !", "  теб    ."); break;
             }
             for (int i = 0; i < 20 && !acted; i++) {
                 if (!objs[i].active || objs[i].room != room) continue;
@@ -978,25 +976,25 @@ void run_kolobok(void) {
                     if (objs[i].id == 20) {
                         acted = 1; int win = 0; for (int s = 0; s < 3; s++) if (inv[s] == 6) win = 1;
                         if (win) {
-                            kb_dialog("ПОБЕДА! СОЛНЕЧНЫЙ САМОВАР ВЕРНУЛСЯ!", "Дед и Бабка благодарят тебя, смелый Колобок!", "Игра пройдена!");
-                            kb_spr_clear_all(); kb_snd_off(); *(volatile uint32_t *)0xF00000 = 0x110000; vram = (uint8_t *)0x110000; fmode = saved_fmode; mouse_show(1); return;
-                        } else kb_dialog("ДЕД НА ЗАВАЛИНКЕ:", "Унёс Кащей наш Солнечный Самовар!", "Спроси у Медведя в роще - он подскажет дорогу.");
+                            kb_dialog("!   !", "    теб, сме !", " рой!");
+                            kb_spr_clear_all(); kb_snd_off(); *(volatile uint32_t *)0xF00000 = 0x120000; vram = (uint8_t *)0x120000; fmode = saved_fmode; mouse_show(1); return;
+                        } else kb_dialog("  :", " щей   !", "     -  ска рог.");
                     } else if (objs[i].id == 21) {
                         acted = 1; int u = 0;
-                        for (int s = 0; s < 3; s++) if (inv[s] == 1) { inv[s] = 4; u = 1; kb_dialog("МЕДВЕДЬ-ПАСЕЧНИК:", "Спасибо за Золотое Яблочко!", "Держи Горшочек Мёда - Кот на мельнице его любит."); break; }
-                        if (!u) kb_dialog("МЕДВЕДЬ-ПАСЕЧНИК:", "Отведать бы Золотого Яблочка...", "Оно растёт у избушки Деда!");
+                        for (int s = 0; s < 3; s++) if (inv[s] == 1) { inv[s] = 4; u = 1; kb_dialog("-:", "сиб  тое чко!", "ржи чек  -   ьни  юби."); break; }
+                        if (!u) kb_dialog("-:", "тве  тог чка...", "   шки !");
                     } else if (objs[i].id == 22) {
                         acted = 1; int u = 0;
-                        for (int s = 0; s < 3; s++) if (inv[s] == 4) { inv[s] = 5; u = 1; kb_dialog("КОТ-МЕЛЬНИК:", "Мур-р! Душистый Горшочек Мёда!", "Возьми Ключ от Моста. Огонь залей водой из ручья!"); break; }
-                        if (!u) kb_dialog("КОТ-МЕЛЬНИК:", "Пропущу к мосту за Горшочек Мёда от Медведя!", "А Огненный Куст боится воды из ручья.");
+                        for (int s = 0; s < 3; s++) if (inv[s] == 4) { inv[s] = 5; u = 1; kb_dialog("-:", "-!  чек !", "ьми   .     !"); break; }
+                        if (!u) kb_dialog("-:", "роп    чек   !", "      .");
                     } else if (objs[i].id == 23) {
                         acted = 1; int u = 0;
-                        for (int s = 0; s < 3; s++) if (inv[s] == 3) { inv[s] = 0; objs[i].active = 0; u = 1; kb_dialog("ОГНЕННЫЙ КУСТ ПОТУШЕН!", "Ты выплеснул воду на пламя.", "Путь на Чёрный Мост свободен!"); break; }
-                        if (!u) kb_dialog("ОГНЕННЫЙ КУСТ:", "Жаркое пламя преграждает проход!", "Нужно набрать воды в ручье.");
+                        for (int s = 0; s < 3; s++) if (inv[s] == 3) { inv[s] = 0; objs[i].active = 0; u = 1; kb_dialog("  !", " ыпл   .", "    сво!"); break; }
+                        if (!u) kb_dialog(" :", "рко  реграж ход!", "ужн    .");
                     } else if (objs[i].id == 24) {
                         acted = 1; int u = 0;
-                        for (int s = 0; s < 3; s++) if (inv[s] == 5) { inv[s] = 0; objs[i].active = 0; u = 1; kb_dialog("ВОРОТА ОТКРЫТЫ!", "Ключ повернулся в замке.", "Впереди Башня Кащея!"); break; }
-                        if (!u) kb_dialog("КОВАНЫЕ ВОРОТА:", "Висит тяжёлый золотой замок.", "Ключ от него хранит Кот-Мельник.");
+                        for (int s = 0; s < 3; s++) if (inv[s] == 5) { inv[s] = 0; objs[i].active = 0; u = 1; kb_dialog(" !", "   .", "ред  !"); break; }
+                        if (!u) kb_dialog(" :", "  той .", "   ран -ьни.");
                     } else if (objs[i].id >= 1 && objs[i].id <= 6) {
                         for (int s = 0; s < 3; s++) if (inv[s] == 0) { inv[s] = objs[i].id; objs[i].active = 0; acted = 1; kb_beep(500, 6, 10); break; }
                     }
@@ -1018,7 +1016,7 @@ void run_kolobok(void) {
                 py = plats[r][i].y1 - 32; vy = 0; on_ground = 1;
             }
         }
-        if (py > 448) { kb_dialog("ОЙ! ОСТУПИЛСЯ!", "Ты угодил в воду или пропасть!", "Возвращаемся на берег..."); wx = room * 640 + 40; py = 384; vy = 0; }
+        if (py > 448) { kb_dialog("! !", " уго    роп!", "щае  рег..."); wx = room * 640 + 40; py = 384; vy = 0; }
         if (wx < 8) wx = 8; if (wx > WORLD_W - 40) wx = WORLD_W - 40;
         if (moving) { if ((tick & 3) == 0) wf = (wf + 1) & 3; } else wf = ((tick >> 4) & 1);
     }

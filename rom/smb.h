@@ -38,22 +38,22 @@ static void smb_dma_fill(uint32_t dst, uint32_t len, uint8_t val) {
 }
 static void smb_set_nes_palette(int underground) {
     volatile uint32_t *pal = (volatile uint32_t *)0xF00100;
-    pal[0]  = underground ? 0x00000000 : 0x007488FF; // Светлое васильковое небо как на эталоне
-    pal[1]  = 0x00E42800; // Ярко-красный (Марио)
-    pal[2]  = 0x00783400; // Тёмно-коричневый (волосы Марио и шляпка Гумбы)
-    pal[3]  = 0x00FCA044; // Персиковый (кожа Марио)
-    pal[4]  = underground ? 0x006888FC : 0x00FFFFFF; // Насыщенный оранжево-коричневый (земля, кирпичи, пустой блок)
-    pal[5]  = underground ? 0x000070EC : 0x00C84C0C; // Чисто белые швы и верхняя кромка земли (вместо розового!)
-    pal[6]  = 0x00000000; // Чёрный контур
-    pal[7]  = 0x0000A800; // Насыщенный зелёный (холмы и трубы)
-    pal[8]  = 0x0080E810; // Светло-зелёный (блик труб)
-    pal[9]  = 0x00E89C20; // Золотисто-горчичный (блоки [?])
-    pal[10] = 0x00FFFFFF; // Белоснежные облака
-    pal[11] = 0x005878F8; // Тень облаков
-    pal[12] = 0x0090F018; // Ярко-салатовые кусты
-    pal[13] = 0x00C8FF40; // Светлый блик кустов
-    pal[14] = 0x00FFFFFF; // Чисто белое лицо и ножка Гумбы
-    pal[15] = 0x00FFFFFF; // Чистый белый (Огненный Марио)
+    pal[0]  = underground ? 0x00000000 : 0x007488FF; // тло силько    тал
+    pal[1]  = 0x00E42800; // рко- (рио)
+    pal[2]  = 0x00783400; // ёмно-чне ( рио  япк умб)
+    pal[3]  = 0x00FCA044; // сик ( рио)
+    pal[4]  = underground ? 0x006888FC : 0x00FFFFFF; // щен ран-чне (, рпи, той )
+    pal[5]  = underground ? 0x000070EC : 0x00C84C0C; //      ром  ( роз!)
+    pal[6]  = 0x00000000; //  
+    pal[7]  = 0x0000A800; // щен  (хол  )
+    pal[8]  = 0x0080E810; // тло- ( )
+    pal[9]  = 0x00E89C20; // - ( [?])
+    pal[10] = 0x00FFFFFF; // сне 
+    pal[11] = 0x005878F8; //  
+    pal[12] = 0x0090F018; // рко-салтов 
+    pal[13] = 0x00C8FF40; //   тов
+    pal[14] = 0x00FFFFFF; //      умб
+    pal[15] = 0x00FFFFFF; //   ( рио)
 }
 static void smb_restore_palette(void) {
     volatile uint32_t *pal = (volatile uint32_t *)0xF00100;
@@ -85,32 +85,33 @@ static void smb_build_rom_graphics(void) {
     static const uint8_t p_bush[4]   = { 0, 12, 13, 6 };
     static const uint8_t p_fire_m[4] = { 0, 15, 1, 3 };
     static const uint8_t p_goomba[4] = { 0, 13, 6, 12 };
-    static const uint8_t p_koopa[4]  = { 0, 15, 3, 7 };
+    static const uint8_t p_koopa[4]  = { 0, 7, 3, 6 };
     static const uint8_t p_green[4]  = { 0, 7, 8, 6 };
     static const uint8_t p_gold[4]   = { 0, 9, 4, 6 };
+    static const uint8_t p_mushroom[4] = { 0, 1, 4, 6 };
     static const uint8_t p_brick[4]  = { 6, 4, 5, 6 };
     static const uint8_t p_pipe[4]   = { 0, 7, 8, 6 };
-    static const uint8_t p_cloud[4]  = { 0, 10, 11, 6 };
-    // Малый Марио (0..3): стоит, шаг 1, шаг 2, прыжок
-    smb_pack_meta16(0, 0x32, 0x33, 0x34, 0x35, p_mario); // Gfx[00] Стоит
-    smb_pack_meta16(1, 0x36, 0x37, 0x38, 0x39, p_mario); // Gfx[02] Бег 1
-    smb_pack_meta16(2, 0x3A, 0x37, 0x3B, 0x3C, p_mario); // Gfx[04] Бег 2
-    smb_pack_meta16(3, 0x3D, 0x3E, 0x3F, 0x40, p_mario); // Gfx[06] Бег 3
-    smb_pack_meta16(56, 0x32, 0x41, 0x42, 0x43, p_mario); // Gfx[08] Прыжок!
-    smb_pack_meta16(57, 0x32, 0x33, 0x44, 0x45, p_mario); // Gfx[10] Торможение (Skid)!
-    // Супер-Марио верх (4) и низ (5..7), приседание (8)
+    static const uint8_t p_cloud[4]  = { 0, 10, 6, 4 };
+    //  рио (0..3): тои, шаг 1, шаг 2, ыжо
+    smb_pack_meta16(0, 0x32, 0x33, 0x34, 0x35, p_mario); // Gfx[00] тои
+    smb_pack_meta16(1, 0x36, 0x37, 0x38, 0x39, p_mario); // Gfx[02]  1
+    smb_pack_meta16(2, 0x3A, 0x37, 0x3B, 0x3C, p_mario); // Gfx[04]  2
+    smb_pack_meta16(3, 0x3D, 0x3E, 0x3F, 0x40, p_mario); // Gfx[06]  3
+    smb_pack_meta16(56, 0x32, 0x41, 0x42, 0x43, p_mario); // Gfx[08] ыжо!
+    smb_pack_meta16(57, 0x32, 0x33, 0x44, 0x45, p_mario); // Gfx[10] рмо (Skid)!
+    // упе-рио  (4)   (5..7), сед (8)
     smb_pack_meta16(4, 0x00, 0x01, 0x02, 0x03, p_mario);
     smb_pack_meta16(5, 0x04, 0x05, 0x06, 0x07, p_mario);
     smb_pack_meta16(6, 0x08, 0x09, 0x0A, 0x0B, p_mario);
     smb_pack_meta16(7, 0x1C, 0x1D, 0x1E, 0x1F, p_mario);
     smb_pack_meta16(8, 0x2C, 0x2D, 0x2E, 0x2F, p_mario);
-    // Огненный Марио (9..13)
+    //  рио (9..13)
     smb_pack_meta16(9,  0x00, 0x01, 0x02, 0x03, p_fire_m);
     smb_pack_meta16(10, 0x04, 0x05, 0x06, 0x07, p_fire_m);
     smb_pack_meta16(11, 0x08, 0x09, 0x0A, 0x0B, p_fire_m);
     smb_pack_meta16(12, 0x1C, 0x1D, 0x1E, 0x1F, p_fire_m);
     smb_pack_meta16(13, 0x2C, 0x2D, 0x2E, 0x2F, p_fire_m);
-    // Враги и бонусы: Гумба (38..40), Гриб (41), Цветок (42), Монетка (43), Купа верх/низ (44..46), Панцирь (47), Огн. шар (48)
+    // раг  : умб (38..40), риб (41), ток (42), тка (43), упа / (44..46),  (47), .  (48)
     { static const uint8_t pg_top[4] = { 0, 14, 6, 2 }, pg_mid[4] = { 0, 14, 14, 2 }, pg_bot[4] = { 0, 14, 14, 6 };
       for (int q = 0; q < 4; q++) {
           int qx = (q & 1) * 8, qy = (q >> 1) * 8;
@@ -129,21 +130,21 @@ static void smb_build_rom_graphics(void) {
         SMB_PAT[40 * 256 + (y + 8) * 16 + x] = c;
         SMB_PAT[40 * 256 + (y + 8) * 16 + (15 - x)] = c;
     }
-    smb_pack_meta16(41, 0x76, 0x77, 0x78, 0x79, p_mario);  // Супер-Гриб
+    smb_pack_meta16(41, 0x76, 0x77, 0x78, 0x79, p_mushroom);  // упе-риб
     for (int q = 0; q < 4; q++) {
         int qx = (q & 1) * 8, qy = (q >> 1) * 8;
         const uint8_t *chr = smb_chr[(0x7A + q) & 511];
         const uint8_t *pal_q = (q < 2) ? p_fire_m : p_green;
         for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++)
             SMB_PAT[42 * 256 + (qy + y) * 16 + (qx + x)] = pal_q[chr[y * 8 + x] & 3];
-    } // Огненный Цветок
+    } //  ток
     for (int i = 0; i < 256; i++) SMB_PAT[43 * 256 + i] = 0;
     for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) {
         static const uint8_t c_coin[4] = { 0, 9, 14, 9 }; uint8_t c = c_coin[smb_chr[0x60][y * 8 + x] & 3];
         SMB_PAT[43 * 256 + y * 16 + (x + 4)] = c;
         SMB_PAT[43 * 256 + (15 - y) * 16 + (x + 4)] = c;
     }
-    // Купа Трупа: голова (0xFC, 0xFC, 0xA0, 0xA1) + тело кадр 1 (0xA2, 0xA3, 0xA4, 0xA5) и кадр 2 (0xA6, 0xA7, 0xA8, 0xA9)
+    // упа упа:  (0xFC, 0xFC, 0xA0, 0xA1) + тел  1 (0xA2, 0xA3, 0xA4, 0xA5)   2 (0xA6, 0xA7, 0xA8, 0xA9)
     smb_pack_meta16(44, 0xFC, 0xFC, 0xFC, 0xA0, p_koopa);
     smb_pack_meta16(45, 0xA1, 0xA2, 0xA3, 0xA4, p_koopa);
     smb_pack_meta16(46, 0xFC, 0xFC, 0xFC, 0xA5, p_koopa);
@@ -154,7 +155,7 @@ static void smb_build_rom_graphics(void) {
     { static const uint8_t p_sh[4] = { 0, 4, 5, 4 };
       for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++)
           SMB_PAT[49 * 256 + y * 16 + x] = p_sh[smb_chr[0x84][y * 8 + x] & 3]; }
-    // Фоновые тайлы (16..36) из MetatileTable PRG-ROM:
+    //  тай (16..36)  MetatileTable PRG-ROM:
     static const uint8_t p_brk_exact[4] = { 0, 4, 5, 6 };
     smb_pack_meta16(16, 256+0xB4, 256+0xB5, 256+0xB6, 256+0xB7, p_brick);
     smb_pack_meta16(17, 256+0x45, 256+0x45, 256+0x47, 256+0x47, p_brk_exact);
@@ -190,7 +191,7 @@ static void smb_spr_set(int slot, int x, int y, uint8_t pat, uint8_t attr) {
     if (w[2] != wa) w[2] = wa;
 }
 static void smb_spr_clear(void) {
-    for (int i = 0; i < 64; i++) SMB_OAM[i * 8 + 5] = 0;
+    for (int i = 0; i < 64; i++) { SMB_OAM[i * 8 + 5] = 0; SMB_OAM[i * 8 + 6] = 0; }
 }
 static void smb_draw_tile32_to_prebg(int col, int row, uint8_t tile_id) {
     uint8_t *base = (uint8_t *)SMB_PRE_BG + (uint32_t)(row * 32) * SMB_W + col * 32;
@@ -229,49 +230,6 @@ static void smb_build_level(int under) {
         for (int r = 0; r < SMB_ROWS; r++) for (int c = 0; c < 20; c++) smb_draw_tile32_to_prebg(c, r, smb_map[r][c]);
         return;
     }
-    for (int c = 0; c < SMB_COLS; c++) {
-        if ((c >= 69 && c <= 70) || (c >= 86 && c <= 88) || (c >= 153 && c <= 154)) continue;
-        smb_map[13][c] = 1; smb_map[14][c] = 1;
-    }
-    int hills[] = {0, 16, 48, 64, 96, 112, 144, 160};
-    for (int i = 0; i < 8; i++) {
-        int x = hills[i]; smb_map[12][x] = 11; smb_map[12][x+1] = 21; smb_map[12][x+2] = 14; smb_map[11][x+1] = 15;
-    }
-    int bushes[] = {11, 23, 59, 71, 107, 119, 155};
-    for (int i = 0; i < 7; i++) { int x = bushes[i]; smb_map[12][x] = 10; smb_map[12][x+1] = 20; smb_map[12][x+2] = 16; }
-    int clouds[] = {8, 19, 27, 36, 56, 67, 75, 84, 104, 115, 123, 132, 152, 163, 171};
-    for (int i = 0; i < 15; i++) { int x = clouds[i], y = (i & 1) ? 2 : 3; smb_map[y][x] = 8; smb_map[y][x+1] = 19; smb_map[y][x+2] = 9; }
-    smb_map[9][16] = 3;
-    smb_map[9][20] = 2; smb_map[9][21] = 3; smb_map[9][22] = 2; smb_map[9][23] = 3; smb_map[9][24] = 2;
-    smb_map[5][22] = 3;
-    int pipes[6][2] = { {28,2}, {38,3}, {46,4}, {57,4}, {163,2}, {179,2} };
-    for (int p = 0; p < 6; p++) {
-        int px = pipes[p][0], ph = pipes[p][1], top = 13 - ph;
-        smb_map[top][px] = 5; smb_map[top][px+1] = 17;
-        for (int y = top + 1; y < 13; y++) { smb_map[y][px] = 6; smb_map[y][px+1] = 18; }
-    }
-    smb_map[9][77] = 2; smb_map[9][78] = 3; smb_map[9][79] = 2;
-    for (int x = 80; x <= 87; x++) smb_map[5][x] = 2;
-    for (int x = 91; x <= 93; x++) smb_map[5][x] = 2;
-    smb_map[5][94] = 3; smb_map[9][94] = 2;
-    smb_map[9][100] = 2; smb_map[9][101] = 2;
-    smb_map[9][106] = 3; smb_map[9][109] = 3; smb_map[9][112] = 3; smb_map[5][109] = 3;
-    smb_map[9][118] = 2;
-    for (int x = 121; x <= 123; x++) smb_map[5][x] = 2;
-    smb_map[5][128] = 2; smb_map[5][129] = 3; smb_map[5][130] = 3; smb_map[5][131] = 2;
-    smb_map[9][129] = 2; smb_map[9][130] = 2;
-    for (int s = 0; s < 4; s++) for (int y = 12 - s; y <= 12; y++) smb_map[y][134 + s] = 7;
-    for (int s = 0; s < 4; s++) for (int y = 12 - s; y <= 12; y++) smb_map[y][143 - s] = 7;
-    for (int s = 0; s < 4; s++) for (int y = 12 - s; y <= 12; y++) smb_map[y][148 + s] = 7;
-    for (int y = 9; y <= 12; y++) smb_map[y][152] = 7;
-    for (int s = 0; s < 4; s++) for (int y = 12 - s; y <= 12; y++) smb_map[y][158 - s] = 7;
-    smb_map[9][168] = 2; smb_map[9][169] = 2; smb_map[9][170] = 3; smb_map[9][171] = 2;
-    for (int s = 0; s < 8; s++) for (int y = 12 - s; y <= 12; y++) smb_map[y][181 + s] = 7;
-    for (int y = 5; y <= 12; y++) smb_map[y][189] = 7;
-    smb_map[12][198] = 7;
-    for (int y = 3; y <= 11; y++) smb_map[y][198] = 13;
-    for (int y = 8; y <= 12; y++) for (int x = 202; x <= 206; x++) smb_map[y][x] = 12;
-    for (int r = 0; r < SMB_ROWS; r++) for (int c = 0; c < SMB_COLS; c++) smb_draw_tile32_to_prebg(c, r, smb_map[r][c]);
 }
 static int smb_solid(uint8_t t) { return ((t >= 1 && t <= 7) || t == 17 || t == 18); }
 static int smb_chr_glyph(char c) {
@@ -298,10 +256,11 @@ static void smb_puts(int x, int y, const char *s, uint8_t fg) {
 }
 typedef struct { int x, y, vx, vy, type, state, timer; } SmbEnt;
 void run_smb(void) {
+    uint16_t saved_tmode = TEXT_MODE; TEXT_MODE = 0;
     int saved_fmode = fmode; fmode = 1; mouse_show(0);
     *(volatile uint16_t *)0xF00020 = 0; *(volatile uint16_t *)0xF00022 = 0; *(volatile uint16_t *)0xF00024 = 640;
-    *(volatile uint32_t *)0xF00000 = 0x110000;
-    smb_set_nes_palette(smb_cur_stage == 1 || smb_cur_stage == 3); smb_build_rom_graphics(); smb_build_level(0); smb_spr_clear(); smb_dma_fill(0x110000, 640 * 480, 0); smb_dma_fill(0x160000, 640 * 480, 0);
+    *(volatile uint32_t *)0xF00000 = 0x120000;
+    smb_set_nes_palette(smb_cur_stage == 1 || smb_cur_stage == 3); smb_build_rom_graphics(); smb_build_level(0); smb_spr_clear(); smb_dma_fill(0x120000, 640 * 480, 0); smb_dma_fill(0x160000, 640 * 480, 0);
     SmbEnt ents[24] = {
         {22*32, 12*32, -2, 0, 1, 1, 0}, {40*32, 12*32, -2, 0, 1, 1, 0},
         {51*32, 12*32, -2, 0, 1, 1, 0}, {53*32, 12*32, -2, 0, 1, 1, 0},
@@ -312,7 +271,7 @@ void run_smb(void) {
         {124*32,12*32, -2, 0, 1, 1, 0}, {126*32,12*32, -2, 0, 1, 1, 0},
         {174*32,12*32, -2, 0, 1, 1, 0}, {176*32,12*32, -2, 0, 1, 1, 0}
     };
-    uint32_t page = 0x160000;
+    uint32_t page = 0x120000;
     int dirty_bg = 1;
     int mx = 3 * 32, my = 12 * 32, vx = 0, vy = 0, on_g = 1, dir = 1, jump_hold = 0;
     int cam = 0, coins = 0, score = 0, power = 0, duck = 0, invuln = 0, under = 0, tick = 0, wf = 0;
@@ -387,10 +346,10 @@ void run_smb(void) {
         while (sl < 60) smb_spr_set(sl++, 700, 0, 0, 0);
         { uint32_t t = *(volatile uint32_t *)0xF00008; while (*(volatile uint32_t *)0xF00008 == t) {} }
         *(volatile uint32_t *)0xF00000 = page;
-        page = (page == 0x160000) ? 0x110000 : 0x160000;
+        page = 0x120000;
         uint8_t k = KEY_IN, pad = SMB_PAD;
         if (k == 'm' || k == 'M') { smb_muted = !smb_muted; if (smb_muted) smb_snd_off(); }
-        if (k == 27) { smb_spr_clear(); smb_snd_off(); smb_restore_palette(); *(volatile uint32_t *)0xF00000 = 0x110000; vram = (uint8_t *)0x110000; fmode = saved_fmode; mouse_show(1); return; }
+        if (k == 27) { smb_spr_clear(); smb_snd_off(); smb_restore_palette(); *(volatile uint32_t *)0xF00000 = 0x120000; vram = (uint8_t *)0x120000; fmode = saved_fmode; mouse_init_cursor(); TEXT_MODE = saved_tmode; mouse_show(1); return; }
         int left  = (pad & 1) || k == 19 || k == 'a' || k == 'A';
         int right = (pad & 2) || k == 20 || k == 'd' || k == 'D';
         int down  = (pad & 8) || k == 18 || k == 's' || k == 'S';

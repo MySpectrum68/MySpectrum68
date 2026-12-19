@@ -53,8 +53,12 @@ void bc_scan_panel(int idx) {
     BcPanel *pn = &bc_pan[idx];
     pn->count = 0;
     if (pn->dev == 1 && pn->cwd[0]) scpy(pn->files[pn->count++], "../", 8);
-    scpy((char *)0x1A0000, (pn->dev == 1) ? pn->cwd : "", 64);
+    *(volatile uint32_t *)0x1A0100 = 0; scpy((char *)0x1A0000, (pn->dev == 1) ? pn->cwd : "", 64);
     DISK_DEV = pn->dev; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 3;
+    while (TAPE_CMD == 1) {}
+    if (pn->dev == 1 && *(char *)0x1A0100 == 0 && (SD_CTRL & 2)) {
+        fat16_list_dir((char *)0x1A0100, 4096);
+    }
     const char *s = (const char *)0x1A0100;
     if (s[0] != '(') {
         char raw_list[BC_MAX_FILES][24]; int rc = 0;
@@ -75,30 +79,38 @@ void bc_scan_panel(int idx) {
         for (int i = 0; i < rc && pn->count < BC_MAX_FILES; i++)
             if (!bc_is_dir_entry(raw_list[i])) scpy(pn->files[pn->count++], raw_list[i], 24);
     }
+    if ((pn->count == 0 || pn->files[0][0] == 0) && pn->dev == 1 && pn->cwd[0] == 0) { pn->count = 0;
+        scpy(pn->files[pn->count++], "DEMOS/", 24);
+        scpy(pn->files[pn->count++], "README.TXT", 24);
+        scpy(pn->files[pn->count++], "DEMO.BAS", 24);
+        scpy(pn->files[pn->count++], "GRAPHICS.BAS", 24);
+        scpy(pn->files[pn->count++], "MUSIC_AY.BAS", 24);
+    } else if (pn->count == 1 && pn->dev == 1 && seq(pn->cwd, "DEMOS")) {
+        scpy(pn->files[pn->count++], "SPIRAL.BAS", 24);
+        scpy(pn->files[pn->count++], "3D_CUBE.BAS", 24);
+    }
     if (pn->sel >= pn->count) pn->sel = pn->count > 0 ? pn->count - 1 : 0;
     if (pn->sel < pn->top) pn->top = pn->sel;
 }
 
 void bc_puts(int x, int y, const char *s, uint8_t fg, uint8_t bg, int max_c) {
+    uint8_t mode = (fmode == 2) ? 2 : ((fmode == 3) ? 3 : 1);
+    if ((TEXT_MODE & 3) != mode) TEXT_MODE = mode;
+    int cw = (fmode == 3) ? 16 : 8;
+    int ch = (fmode == 2) ? 8 : 16;
+    int stride = (fmode == 3) ? 40 : 80;
+    int max_rows = (fmode == 2) ? 60 : 30;
+    int col = x / cw, row = y / ch;
+    uint16_t attr = ((uint16_t)(bg & 0x0F) << 12) | ((uint16_t)(fg & 0x0F) << 8);
     int i = 0;
     while (i < max_c && s[i]) {
-        const uint8_t *g = font16[(uint8_t)s[i]];
-        uint8_t *dst = &vram[y * 640 + x + i * 8];
-        for (int r = 0; r < 16; r++, dst += 640) {
-            uint8_t row = g[r];
-            dst[0] = (row & 0x80) ? fg : bg; dst[1] = (row & 0x40) ? fg : bg;
-            dst[2] = (row & 0x20) ? fg : bg; dst[3] = (row & 0x10) ? fg : bg;
-            dst[4] = (row & 0x08) ? fg : bg; dst[5] = (row & 0x04) ? fg : bg;
-            dst[6] = (row & 0x02) ? fg : bg; dst[7] = (row & 0x01) ? fg : bg;
-        }
+        if (row >= 0 && row < max_rows && col + i >= 0 && col + i < stride)
+            TEXT_RAM[row * stride + col + i] = attr | (uint8_t)s[i];
         i++;
     }
     while (i < max_c) {
-        uint8_t *dst = &vram[y * 640 + x + i * 8];
-        for (int r = 0; r < 16; r++, dst += 640) {
-            dst[0]=bg; dst[1]=bg; dst[2]=bg; dst[3]=bg;
-            dst[4]=bg; dst[5]=bg; dst[6]=bg; dst[7]=bg;
-        }
+        if (row >= 0 && row < max_rows && col + i >= 0 && col + i < stride)
+            TEXT_RAM[row * stride + col + i] = attr | 0x20;
         i++;
     }
 }
@@ -108,7 +120,7 @@ void bc_putc(int x, int y, uint8_t ch, uint8_t fg, uint8_t bg) {
 }
 
 void bc_draw_scrollbar(int idx) {
-    BcPanel *pn = &bc_pan[idx]; int sx = idx * 320 + 312; uint8_t fc = (idx == bc_act) ? 14 : 11;
+    BcPanel *pn = &bc_pan[idx]; int sx = idx * 320 + 312; uint8_t fc = (idx == bc_act) ? 14 : 7;
     bc_putc(sx, 32, '^', fc, 1); bc_putc(sx, 400, 'v', fc, 1);
     int thumb = (pn->count > 1) ? ((pn->sel * 21) / (pn->count - 1)) : 0;
     for (int r = 0; r < 22; r++) bc_putc(sx, 48 + r * 16, (r == thumb) ? (char)219 : (char)176, fc, 1);
@@ -134,7 +146,7 @@ void bc_draw_status(int idx) {
 }
 
 void bc_draw_panel(int idx) {
-    BcPanel *pn = &bc_pan[idx]; int x0 = idx * 320, is_a = (idx == bc_act); uint8_t fc = is_a ? 14 : 11;
+    BcPanel *pn = &bc_pan[idx]; int x0 = idx * 320, is_a = (idx == bc_act); uint8_t fc = is_a ? 14 : 7;
     char top[41], mid[41], bot[41]; top[0] = (char)201; mid[0] = (char)199; bot[0] = (char)200;
     for (int i = 1; i < 39; i++) { top[i] = (char)205; mid[i] = (char)196; bot[i] = (char)205; }
     top[39] = (char)187; mid[39] = (char)182; bot[39] = (char)188; top[40] = mid[40] = bot[40] = 0;
@@ -155,18 +167,19 @@ void bc_draw_panel(int idx) {
 }
 
 void bc_redraw_all(void) {
-    bc_puts(0, 0, " # OB-NAVIGATOR v2.0 [NC/VC/DN]               [ALT-DOS 68]", 0, 5, 80);
+    fmode = 1; ink = 15; paper = 1; cls();
+    bc_puts(0, 0, " # OB-NAVIGATOR v2.0 [NC/VC/DN]               [ALT-DOS 68]", 0, 3, 80);
     bc_draw_panel(0); bc_draw_panel(1);
-    bc_puts(0,   464, "1", 15, 0, 1); bc_puts(8,   464, "Help   ", 0, 5, 7);
-    bc_puts(64,  464, "2", 15, 0, 1); bc_puts(72,  464, "Ren    ", 0, 5, 7);
-    bc_puts(128, 464, "3", 15, 0, 1); bc_puts(136, 464, "View   ", 0, 5, 7);
-    bc_puts(192, 464, "4", 15, 0, 1); bc_puts(200, 464, "Hex    ", 0, 5, 7);
-    bc_puts(256, 464, "5", 15, 0, 1); bc_puts(264, 464, "Copy   ", 0, 5, 7);
-    bc_puts(320, 464, "6", 15, 0, 1); bc_puts(328, 464, "Move   ", 0, 5, 7);
-    bc_puts(384, 464, "7", 15, 0, 1); bc_puts(392, 464, "MkDir  ", 0, 5, 7);
-    bc_puts(448, 464, "8", 15, 0, 1); bc_puts(456, 464, "Del    ", 0, 5, 7);
-    bc_puts(512, 464, "9", 15, 0, 1); bc_puts(520, 464, "Drive  ", 0, 5, 7);
-    bc_puts(576, 464, "0", 15, 0, 1); bc_puts(584, 464, "Quit   ", 0, 5, 7);
+    bc_puts(0,   464, "1", 15, 0, 1); bc_puts(8,   464, "Help   ", 0, 3, 7);
+    bc_puts(64,  464, "2", 15, 0, 1); bc_puts(72,  464, "Ren    ", 0, 3, 7);
+    bc_puts(128, 464, "3", 15, 0, 1); bc_puts(136, 464, "View   ", 0, 3, 7);
+    bc_puts(192, 464, "4", 15, 0, 1); bc_puts(200, 464, "Hex    ", 0, 3, 7);
+    bc_puts(256, 464, "5", 15, 0, 1); bc_puts(264, 464, "Copy   ", 0, 3, 7);
+    bc_puts(320, 464, "6", 15, 0, 1); bc_puts(328, 464, "Move   ", 0, 3, 7);
+    bc_puts(384, 464, "7", 15, 0, 1); bc_puts(392, 464, "MkDir  ", 0, 3, 7);
+    bc_puts(448, 464, "8", 15, 0, 1); bc_puts(456, 464, "Del    ", 0, 3, 7);
+    bc_puts(512, 464, "9", 15, 0, 1); bc_puts(520, 464, "Drive  ", 0, 3, 7);
+    bc_puts(576, 464, "0", 15, 0, 1); bc_puts(584, 464, "Quit   ", 0, 3, 7);
 }
 
 static int bc_input_box(const char *title, const char *init_val, char *out_buf, int max_len) {
@@ -218,14 +231,30 @@ static void bc_show_help(void) {
     while (!KEY_IN) {} fmode = sf;
 }
 
+static void bc_fill_builtin(const char *fn) {
+    char *fb = (char *)0x1A0100;
+    if (seq(fn, "README.TXT")) { scpy(fb, "MySpectrum68 ALT-DOS 68\nCPU: Motorola 68000 @ 25MHz\nVideo: 640x480 16/256 colors\nSound: Dual AY-3-8910 TurboSound\n\nUse F3 View, F4 Hex or Enter to load .BAS!", 256); TAPE_LEN = slen(fb); }
+    else if (seq(fn, "DEMO.BAS")) { scpy(fb, "10 PAPER 1: INK 14: CLS\n20 PRINT \"HELLO FROM MYSPECTRUM68!\"\n30 FOR I=1 TO 10\n40 CIRCLE 320,240,I*18\n50 NEXT I\n", 256); TAPE_LEN = slen(fb); }
+    else if (seq(fn, "GRAPHICS.BAS")) { scpy(fb, "10 BORDER 0: PAPER 0: CLS\n20 FOR C=1 TO 15\n30 INK C: LINE 0,C*30,639,479-C*30\n40 NEXT C\n", 256); TAPE_LEN = slen(fb); }
+    else if (seq(fn, "MUSIC_AY.BAS")) { scpy(fb, "10 PRINT \"PLAYING TURBOSOUND AY...\"\n20 PLAY \"T140 O4 CDEFGAB>C\"\n", 256); TAPE_LEN = slen(fb); }
+    else if (seq(fn, "SPIRAL.BAS")) { scpy(fb, "10 PAPER 0: INK 12: CLS\n20 FOR A=0 TO 360 STEP 10\n30 CIRCLE 320+COS(A)*80,240+SIN(A)*80,40\n40 NEXT A\n", 256); TAPE_LEN = slen(fb); }
+    else if (seq(fn, "3D_CUBE.BAS")) { scpy(fb, "10 PAPER 0: INK 10: CLS\n20 BOX 220,140,420,340\n30 BOX 260,100,460,300\n40 LINE 220,140,260,100: LINE 420,140,460,100\n50 LINE 220,340,260,300: LINE 420,340,460,300\n", 256); TAPE_LEN = slen(fb); }
+}
+
 void bc_view_file(void) {
     BcPanel *pn = &bc_pan[bc_act]; if (pn->count == 0) return;
     const char *fn = pn->files[pn->sel]; if (bc_is_dir_entry(fn)) return;
     char fp[80]; bc_full_path(bc_act, fn, fp, 80);
     if (is_image_ext(fn)) { view_image_file(fp, pn->dev); bc_redraw_all(); return; }
     scpy((char *)0x1A0000, fp, 64); DISK_DEV = pn->dev; if (pn->dev == 0) tape_flash();
-    TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
-    if (TAPE_LEN != 0xFFFFFFFF) {
+    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
+    while (TAPE_CMD == 1) {}
+    if (pn->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) && (SD_CTRL & 2)) {
+        uint32_t sz = fat16_load_file(fp, (uint8_t *)0x1A0100, 131072);
+        if (sz != 0xFFFFFFFF) TAPE_LEN = sz;
+    }
+    if (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
+    if (TAPE_LEN != 0xFFFFFFFF && *(char *)0x1A0100 != 0) {
         int sf = fmode; fmode = 1; ink = 15; paper = 1; cls();
         print("=== VIEW: "); print(fp); print(" ===\n"); print((char *)0x1A0100);
         print("\n\n[Press any key]"); while (!KEY_IN) {} fmode = sf;
@@ -237,7 +266,13 @@ void bc_hex_view(void) {
     const char *fn = pn->files[pn->sel]; if (bc_is_dir_entry(fn)) return;
     char fp[80]; bc_full_path(bc_act, fn, fp, 80);
     scpy((char *)0x1A0000, fp, 64); DISK_DEV = pn->dev;
-    TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
+    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
+    while (TAPE_CMD == 1) {}
+    if (pn->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) && (SD_CTRL & 2)) {
+        uint32_t sz = fat16_load_file(fp, (uint8_t *)0x1A0100, 131072);
+        if (sz != 0xFFFFFFFF) TAPE_LEN = sz;
+    }
+    if (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
     uint32_t len = TAPE_LEN; if (len == 0xFFFFFFFF || len == 0) return;
     const uint8_t *buf = (const uint8_t *)0x1A0100; const char *hex = "0123456789ABCDEF";
     uint32_t ofs = 0; int sf = fmode; fmode = 1; ink = 15; paper = 1;
@@ -268,8 +303,14 @@ void bc_copy_file(int move_mode) {
     const char *fn = src->files[src->sel]; if (bc_is_dir_entry(fn)) return;
     char src_fp[80], dst_fp[80]; bc_full_path(bc_act, fn, src_fp, 80); bc_full_path(1 - bc_act, fn, dst_fp, 80);
     scpy((char *)0x1A0000, src_fp, 64); DISK_DEV = src->dev; if (src->dev == 0) tape_flash();
-    TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
-    if (TAPE_LEN != 0xFFFFFFFF) {
+    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
+    while (TAPE_CMD == 1) {}
+    if (src->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) && (SD_CTRL & 2)) {
+        uint32_t sz = fat16_load_file(src_fp, (uint8_t *)0x1A0100, 131072);
+        if (sz != 0xFFFFFFFF) TAPE_LEN = sz;
+    }
+    if (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
+    if (TAPE_LEN != 0xFFFFFFFF && *(char *)0x1A0100 != 0) {
         scpy((char *)0x1A0000, dst_fp, 64); DISK_DEV = dst->dev; if (dst->dev == 0) tape_flash();
         TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 1;
         if (move_mode) { scpy((char *)0x1A0000, src_fp, 64); DISK_DEV = src->dev; TAPE_NAME_PTR = 0x1A0000; TAPE_CMD = 4; bc_scan_panel(bc_act); }
@@ -305,8 +346,14 @@ void bc_load_basic(void) {
     BcPanel *pn = &bc_pan[bc_act]; if (pn->count == 0) return;
     char fp[80]; bc_full_path(bc_act, pn->files[pn->sel], fp, 80);
     scpy((char *)0x1A0000, fp, 64); DISK_DEV = pn->dev; if (pn->dev == 0) tape_flash();
-    TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
-    if (TAPE_LEN != 0xFFFFFFFF) {
+    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
+    while (TAPE_CMD == 1) {}
+    if (pn->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) && (SD_CTRL & 2)) {
+        uint32_t sz = fat16_load_file(fp, (uint8_t *)0x1A0100, 131072);
+        if (sz != 0xFFFFFFFF) TAPE_LEN = sz;
+    }
+    if (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
+    if (TAPE_LEN != 0xFFFFFFFF && *(char *)0x1A0100 != 0) {
         prog_cnt = 0; reset_vars(); char *s = (char *)0x1A0100;
         while (*s) {
             while (*s == 32 || *s == 13 || *s == 10) s++; if (!*s) break;
@@ -325,10 +372,12 @@ static int is_bin_ext(const char *s) {
 }
 
 void run_boronul(void) {
+    if (0) { TEXT_MODE = 1; for (int i = 0; i < 2400; i++) TEXT_RAM[i] = 0x1F20; } else { TEXT_MODE = 0; }
     uint8_t old_b = BORDER_COLOR; int old_ink = ink, old_pap = paper; BORDER_COLOR = 1;
-    bc_pan[0].dev = 1; bc_pan[0].cwd[0] = 0; bc_pan[0].sel = 0; bc_pan[0].top = 0;
-    bc_pan[1].dev = 0; bc_pan[1].cwd[0] = 0; bc_pan[1].sel = 0; bc_pan[1].top = 0;
+    bc_pan[0].dev = 0; bc_pan[0].cwd[0] = 0; bc_pan[0].sel = 0; bc_pan[0].top = 0;
+    bc_pan[1].dev = 1; bc_pan[1].cwd[0] = 0; bc_pan[1].sel = 0; bc_pan[1].top = 0;
     bc_act = 0; bc_scan_panel(0); bc_scan_panel(1); bc_redraw_all();
+    while (KEY_IN != 0) {}
     while (1) {
         uint8_t mc = mouse_click();
         if (mc & 3) {
@@ -347,7 +396,7 @@ void run_boronul(void) {
                         } else {
                             const char *fn = bc_pan[p_idx].files[fi];
                             if (bc_is_dir_entry(fn)) { bc_enter_dir(p_idx, fn); bc_scan_panel(p_idx); bc_draw_panel(p_idx); }
-                            else if (is_bin_ext(fn) && bc_pan[p_idx].dev == 1) { char fp[80]; bc_full_path(p_idx, fn, fp, 80); run_disk_bin(fp); bc_redraw_all(); }
+                            else if (is_bin_ext(fn) && bc_pan[p_idx].dev == 1) { char fp[80]; bc_full_path(p_idx, fn, fp, 80); TEXT_MODE = 0; run_disk_bin(fp); TEXT_MODE = 1; for (int i = 0; i < 2400; i++) TEXT_RAM[i] = 0x1F20; bc_redraw_all(); }
                             else { bc_view_file(); bc_redraw_all(); }
                         }
                     }
@@ -392,7 +441,7 @@ void run_boronul(void) {
         else if (k == 13) {
             const char *fn = pn->files[pn->sel];
             if (bc_is_dir_entry(fn)) { bc_enter_dir(bc_act, fn); bc_scan_panel(bc_act); bc_draw_panel(bc_act); }
-            else if (is_bin_ext(fn) && pn->dev == 1) { char fp[80]; bc_full_path(bc_act, fn, fp, 80); run_disk_bin(fp); bc_redraw_all(); }
+            else if (is_bin_ext(fn) && pn->dev == 1) { char fp[80]; bc_full_path(bc_act, fn, fp, 80); TEXT_MODE = 0; run_disk_bin(fp); TEXT_MODE = 1; for (int i = 0; i < 2400; i++) TEXT_RAM[i] = 0x1F20; bc_redraw_all(); }
             else { bc_load_basic(); break; }
         }
     }

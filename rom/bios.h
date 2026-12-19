@@ -23,9 +23,10 @@ typedef struct {
     char     callsign[16];
 } BiosConfig;
 
-#define BIOS_CFG ((volatile BiosConfig *)NVRAM_BASE)
+#define BIOS_CFG ((volatile BiosConfig *)0x11FE00)
 
 void bios_load_defaults(void) {
+    for (int i = 0; i < (int)sizeof(BiosConfig); i++) ((volatile uint8_t *)BIOS_CFG)[i] = 0;
     BIOS_CFG->magic      = 0x4D533332UL;
     BIOS_CFG->boot_mode  = 0;
     BIOS_CFG->def_font   = 1;
@@ -38,7 +39,7 @@ void bios_load_defaults(void) {
     BIOS_CFG->mesh_port  = 4403;
     const char *ip = "192.168.0.51";
     for (int i = 0; i < 20; i++) { BIOS_CFG->mesh_ip[i] = ip[i]; if (!ip[i]) break; }
-    const char *cs = "MY32-NODE";
+    const char *cs = "MY68-NODE";
     for (int i = 0; i < 16; i++) { BIOS_CFG->callsign[i] = cs[i]; if (!cs[i]) break; }
 }
 
@@ -79,27 +80,28 @@ void run_bios_setup(void) {
         "Run A:/AUTOEXEC.BAS  :"
     };
 
-    int sel = 0;
+    draw_box(0, 0, 639, 479, 1);
+    BORDER_COLOR = 1;
+    bios_puts(14, 1, "MySpectrum68 CMOS Setup Utility - (C) Kondrashkin Research", 14, 1);
+    putc_xy(8, 32, 201, 15, 1); putc_xy(624, 32, 187, 15, 1);
+    putc_xy(8, 416, 200, 15, 1); putc_xy(624, 416, 188, 15, 1);
+    for (int c = 2; c < 78; c++) {
+        putc_xy(c * 8, 32, 205, 15, 1);
+        putc_xy(c * 8, 368, 205, 15, 1);
+        putc_xy(c * 8, 416, 205, 15, 1);
+    }
+    for (int r = 3; r < 26; r++) {
+        putc_xy(8, r * 16, 186, 15, 1);
+        putc_xy(624, r * 16, 186, 15, 1);
+    }
+    putc_xy(8, 368, 204, 15, 1); putc_xy(624, 368, 185, 15, 1);
+    bios_puts(3, 24, "Up/Down:Select  Left/Right/Enter:Change  D:Defaults  S:Save&Exit  Esc:Exit", 15, 1);
+    bios_puts(18, 27, "Hardware: M68000 @ 4MB RAM | NVRAM: 0xF00A00", 7, 1);
+
+    int sel = 0, prev_sel = -1, full_redraw = 1;
     while (1) {
-        for (int i = 0; i < 640 * 480; i++) vram[i] = 1;
-        BORDER_COLOR = 1;
-
-        bios_puts(14, 1, "MySpectrum32 CMOS Setup Utility - (C) Kondrashkin Research", 14, 1);
-
-        putc_xy(8, 32, 201, 15, 1); putc_xy(624, 32, 187, 15, 1);
-        putc_xy(8, 416, 200, 15, 1); putc_xy(624, 416, 188, 15, 1);
-        for (int c = 2; c < 78; c++) {
-            putc_xy(c * 8, 32, 205, 15, 1);
-            putc_xy(c * 8, 368, 205, 15, 1);
-            putc_xy(c * 8, 416, 205, 15, 1);
-        }
-        for (int r = 3; r < 26; r++) {
-            putc_xy(8, r * 16, 186, 15, 1);
-            putc_xy(624, r * 16, 186, 15, 1);
-        }
-        putc_xy(8, 368, 204, 15, 1); putc_xy(624, 368, 185, 15, 1);
-
         for (int i = 0; i < 7; i++) {
+            if (!full_redraw && i != sel && i != prev_sel) continue;
             int row = 5 + i * 2;
             uint8_t fg = (i == sel) ? 15 : 14;
             uint8_t bg = (i == sel) ? 4  : 1;
@@ -117,15 +119,20 @@ void run_bios_setup(void) {
             bios_puts(30, row, val_str, fg, bg);
         }
 
-        bios_puts(3, 24, "Up/Down:Select  Left/Right/Enter:Change  D:Defaults  S:Save&Exit  Esc:Exit", 15, 1);
-        bios_puts(18, 27, "Hardware: M68000 @ 4MB RAM | NVRAM: 0xF00A00", 7, 1);
+        prev_sel = sel;
+        full_redraw = 0;
 
         uint8_t k = 0;
-        while (!(k = KEY_IN)) {}
-        if (k == 17 && sel > 0) sel--;
-        else if (k == 18 && sel < 6) sel++;
-        else if (k == 27) { fmode = saved_fmode; return; }
-        else if (k == 'd' || k == 'D') { bios_load_defaults(); }
+        while (1) {
+            k = KEY_IN;
+        if (k) { while (KEY_IN == k) {} }
+            if (!k) continue;
+            if (k == 17) { if (sel > 0) { sel--; break; } continue; }
+            if (k == 18) { if (sel < 6) { sel++; break; } continue; }
+            if (k == 27 || k == 'd' || k == 'D' || k == 's' || k == 'S' || k == 19 || k == 20 || k == 13) break;
+        }
+        if (k == 27) { fmode = saved_fmode; return; }
+        else if (k == 'd' || k == 'D') { bios_load_defaults(); full_redraw = 1; }
         else if (k == 's' || k == 'S') { NVRAM_SAVE = 1; fmode = saved_fmode; return; }
         else if (k == 19 || k == 20 || k == 13) {
             int dir = (k == 19) ? -1 : 1;

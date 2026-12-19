@@ -16,7 +16,7 @@
 static char irc_server[64]  = "irc.rusnet.org.ru";
 static uint16_t irc_port    = 6667;
 static char irc_channel[32] = "#rusnet";
-static char irc_nick[20]    = "MySpec32";
+static char irc_nick[20]    = "MySpec68";
 static uint8_t irc_srv_enc  = 0; // 0=AUTO, 1=UTF8, 2=CP1251
 static char irc_line_buf[1024];
 static int  irc_line_len    = 0;
@@ -98,12 +98,12 @@ static int irc_cp866_to_out(const char *src, char *dst, int max_out) {
 }
 
 static int irc_send_raw(const char *s) {
-    char *tx = (char *)0x1A1000;
+    char *tx = (char *)0x19E000;
     int len = slen(s);
     for (int i = 0; i < len; i++) tx[i] = s[i];
-    NET_BUF_PTR = 0x1A1000;
+    NET_BUF_PTR = 0x19E000;
     NET_LEN     = (uint32_t)len;
-    NET_CMD     = 3;
+    net_exec(3);
     return (NET_STATUS == 1);
 }
 
@@ -160,7 +160,7 @@ static int irc_select_server_modal(void) {
         for (int i = 0; i < 640 * 480; i++) vram[i] = 1;
         BORDER_COLOR = 1;
         for (int c = 0; c < 80; c++) putc_xy(c * 8, 0, ' ', 15, 3);
-        irc_puts(2, 0, "IRC-32 SERVER DIRECTORY  |  Выбор IRC-сети", 0, 3);
+        irc_puts(2, 0, "IRC-68 SERVER DIRECTORY  |  Выбор IRC-сети", 0, 3);
 
         putc_xy(40, 64, (char)201, 15, 1); putc_xy(592, 64, (char)187, 15, 1);
         putc_xy(40, 336, (char)200, 15, 1); putc_xy(592, 336, (char)188, 15, 1);
@@ -199,10 +199,19 @@ static int irc_select_server_modal(void) {
     }
 }
 
+static void irc_add_line(char chat_lines[][78], int *chat_cnt, const char *s) {
+    if (*chat_cnt < 20) scpy(chat_lines[(*chat_cnt)++], s, 78);
+    else {
+        for (int i = 0; i < 19; i++) scpy(chat_lines[i], chat_lines[i + 1], 78);
+        scpy(chat_lines[19], s, 78);
+    }
+}
+
 void run_irc(void) {
+    uint16_t saved_tmode = TEXT_MODE; TEXT_MODE = 0;
     int saved_fmode = fmode;
     fmode = 1;
-    if (!irc_select_server_modal()) { fmode = saved_fmode; return; }
+    if (!irc_select_server_modal()) { TEXT_MODE = saved_tmode; fmode = saved_fmode; return; }
 
     int connected = 0;
     int auto_conn = 1;
@@ -215,13 +224,7 @@ void run_irc(void) {
     input_buf[0] = 0;
     irc_line_len = 0;
 
-    auto void add_irc(const char *s) {
-        if (chat_cnt < 20) scpy(chat_lines[chat_cnt++], s, 78);
-        else {
-            for (int i = 0; i < 19; i++) scpy(chat_lines[i], chat_lines[i + 1], 78);
-            scpy(chat_lines[19], s, 78);
-        }
-    };
+    #define add_irc(str_arg) irc_add_line(chat_lines, &chat_cnt, (str_arg))
 
     int redraw = 1;
     uint32_t poll_div = 0;
@@ -233,7 +236,7 @@ void run_irc(void) {
             BORDER_COLOR = 1;
 
             for (int c = 0; c < 80; c++) { putc_xy(c * 8, 0, ' ', 15, 1); putc_xy(c * 8, 16, ' ', 15, 1); }
-            irc_puts(1, 0, "IRC-32 CLIENT  |  MySpectrum32", 14, 1);
+            irc_puts(1, 0, "IRC-68 CLIENT  |  MySpectrum68", 14, 1);
             irc_puts(42, 0, "Nick:", 11, 1); irc_puts(47, 0, irc_nick, 15, 1);
             irc_puts(63, 0, "St:", 11, 1);   irc_puts(66, 0, status_msg, connected ? 12 : 10, 1);
 
@@ -286,13 +289,13 @@ void run_irc(void) {
             scpy(hbuf, irc_server, 64);
             NET_HOST_PTR = 0x1A0000;
             NET_PORT     = irc_port;
-            NET_CMD      = 2;
+            net_exec(2);
             if (NET_STATUS == 1) {
                 connected = 1; irc_line_len = 0; irc_users = 0;
                 scpy(status_msg, "ONLINE", 24);
                 char ncmd[64]; scpy(ncmd, "NICK ", 64); scat(ncmd, irc_nick, 64);
                 irc_send_line(ncmd);
-                char ucmd[96]; scpy(ucmd, "USER ", 96); scat(ucmd, irc_nick, 96); scat(ucmd, " 0 * :MySpectrum32", 96);
+                char ucmd[96]; scpy(ucmd, "USER ", 96); scat(ucmd, irc_nick, 96); scat(ucmd, " 0 * :MySpectrum68", 96);
                 irc_send_line(ucmd);
                 add_irc("* Подключено! Регистрация сессии...");
             } else {
@@ -305,16 +308,16 @@ void run_irc(void) {
         if (connected && (++poll_div >= 400)) {
             poll_div = 0;
             while (1) {
-                NET_BUF_PTR = 0x1A2000;
+                NET_BUF_PTR = 0x19F000;
                 NET_LEN     = 2048;
-                NET_CMD     = 4;
+                net_exec(4);
                 if (NET_STATUS == 0xFF) {
                     connected = 0; scpy(status_msg, "OFFLINE", 24);
                     add_irc("* Сервер разорвал соединение. Нажмите [C] или [S].");
                     redraw = 1; break;
                 }
                 if (NET_STATUS != 1 || NET_LEN == 0) break;
-                uint8_t *rx = (uint8_t *)0x1A2000;
+                uint8_t *rx = (uint8_t *)0x19F000;
                 int n = (int)NET_LEN;
                 for (int i = 0; i < n; i++) {
                     char ch = (char)rx[i];
@@ -437,11 +440,12 @@ void run_irc(void) {
             continue;
         }
         if (k == 27) {
-            if (connected) { irc_send_line("QUIT :MySpectrum32"); NET_CMD = 5; }
+            if (connected) { irc_send_line("QUIT :MySpectrum68"); net_exec(5); }
+            TEXT_MODE = saved_tmode;
             fmode = saved_fmode;
             return;
         } else if (in_len == 0 && (k == 's' || k == 'S')) {
-            if (connected) { irc_send_line("QUIT :Switch"); NET_CMD = 5; connected = 0; }
+            if (connected) { irc_send_line("QUIT :Switch"); net_exec(5); connected = 0; }
             if (irc_select_server_modal()) { auto_conn = 1; chat_cnt = 0; }
             redraw = 1;
         } else if (connected && in_len == 0 && (k == 'l' || k == 'L')) {
@@ -480,7 +484,7 @@ void run_irc(void) {
                         char out[78]; scpy(out, "-> [", 78); scat(out, tgt, 78); scat(out, "] ", 78); scat(out, sp, 78);
                         add_irc(out);
                     } else if (input_buf[1]=='q' && input_buf[2]=='u' && input_buf[3]=='i' && input_buf[4]=='t') {
-                        irc_send_line("QUIT :Bye"); NET_CMD = 5; connected = 0; scpy(status_msg, "OFFLINE", 24);
+                        irc_send_line("QUIT :Bye"); net_exec(5); connected = 0; scpy(status_msg, "OFFLINE", 24);
                     } else {
                         irc_send_line(&input_buf[1]);
                     }

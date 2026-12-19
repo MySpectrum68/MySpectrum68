@@ -42,4 +42,4 @@ int32_t __modsi3(int32_t a, int32_t b) {
 #include "video.h"
 #include "mouse.h"
 #include "irc.h"
-void app_main(void) { vram = (uint8_t *)0x110000; fmode = 1; ink = 7; paper = 0; run_irc(); }
+void app_main(void) { TEXT_MODE = 0; vram = (uint8_t *)0x120000; fmode = 1; ink = 7; paper = 0; run_irc(); }

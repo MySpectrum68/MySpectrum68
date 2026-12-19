@@ -6,7 +6,7 @@
 
 #define DOS_SCREEN_W      640
 #define DOS_SCREEN_H      480
-#define DOS_VRAM          ((volatile uint8_t  *)0x110000)
+#define DOS_VRAM          ((volatile uint8_t  *)0x120000)
 #define DOS_BORDER        (*(volatile uint8_t  *)0xF00004)
 #define DOS_FRAME_TICK    (*(volatile uint32_t *)0xF00008)
 #define DMA_SRC           (*(volatile uint32_t *)0xF00010)
@@ -15,17 +15,17 @@
 #define DMA_VAL           (*(volatile uint8_t  *)0xF0001C)
 #define DMA_CMD           (*(volatile uint8_t  *)0xF0001F)
 #define DOS_PALETTE       ((volatile uint32_t *)0xF00100)
-#define SPR_OAM_BASE      0xF00200
+#define SPR_OAM_BASE      0xF00500
 #define SPR_PAT_RAM       ((volatile uint8_t  *)0x1E0000)
 #define DOS_KEY           (*(volatile uint8_t  *)0xF00900)
 #define DOS_MOUSE_BTN     (*(volatile uint8_t  *)0xF00901)
 #define DOS_MOUSE_X       (*(volatile uint16_t *)0xF00904)
 #define DOS_MOUSE_Y       (*(volatile uint16_t *)0xF00906)
-#define DOS_DISK_DEV      (*(volatile uint8_t  *)0xF00910)
-#define DOS_FILE_NAME_PTR (*(volatile uint32_t *)0xF00914)
-#define DOS_FILE_BUF_PTR  (*(volatile uint32_t *)0xF00918)
+#define DOS_DISK_DEV      (*(volatile uint8_t  *)0xF0091D)
+#define DOS_FILE_NAME_PTR (*(volatile uint32_t *)0xF00910)
+#define DOS_FILE_BUF_PTR  (*(volatile uint32_t *)0xF00914)
 #define DOS_FILE_CMD      (*(volatile uint8_t  *)0xF0091C)
-#define DOS_FILE_LEN      (*(volatile uint32_t *)0xF00920)
+#define DOS_FILE_LEN      (*(volatile uint32_t *)0xF00918)
 #define DOS_CMD_ARG       ((const char *)0x1A0080)
 #define BEEP_FREQ         (*(volatile uint16_t *)0xF00700)
 #define BEEP_LEN          (*(volatile uint16_t *)0xF00702)
@@ -50,8 +50,24 @@ uint32_t __umodsi3(uint32_t a, uint32_t b) { return a - __udivsi3(a, b) * b; }
 int32_t __modsi3(int32_t a, int32_t b) { int neg = (a < 0); uint32_t ua = neg ? -(uint32_t)a : (uint32_t)a, ub = (b < 0) ? -(uint32_t)b : (uint32_t)b, r = __umodsi3(ua, ub); return neg ? -(int32_t)r : (int32_t)r; }
 
 static inline void dos_strcpy(char *dst, const char *src, int max_len) { int i = 0; while (src[i] && i < max_len - 1) { dst[i] = src[i]; i++; } dst[i] = 0; }
+#define JOY1_IN    (*(volatile uint16_t *)0xF00930)
+#define JOY2_IN    (*(volatile uint16_t *)0xF00932)
+#define CFG_VIDEO  (*(volatile uint8_t  *)0xF00934)
+#define CFG_JOY1   (*(volatile uint8_t  *)0xF00935)
+#define CFG_JOY2   (*(volatile uint8_t  *)0xF00936)
+#define JOY_RIGHT  0x0001
+#define JOY_LEFT   0x0002
+#define JOY_DOWN   0x0004
+#define JOY_UP     0x0008
+#define JOY_FIRE1  0x0010
+#define JOY_FIRE2  0x0020
+#define JOY_FIRE3  0x0040
+#define JOY_FIRE4  0x0080
+#define JOY_START  0x0100
+#define JOY_SELECT 0x0200
+
 static inline void dos_mouse_init(void) {
-    uint8_t *pat = (uint8_t *)(0x100000 + 63 * 256);
+    uint8_t *pat = (uint8_t *)(0x1E0000 + 63 * 256);
     static const char *arrow[16] = {
         "1...............","11..............","121.............","1221............",
         "12221...........","122221..........","1222221.........","12222221........",
@@ -60,7 +76,7 @@ static inline void dos_mouse_init(void) {
     };
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++)
-            pat[y * 16 + x] = (arrow[y][x] == '1') ? 16 : ((arrow[y][x] == '2') ? 15 : 0);
+            pat[y * 16 + x] = (arrow[y][x] == '1') ? 1 : ((arrow[y][x] == '2') ? 15 : 0);
     volatile uint16_t *s = (volatile uint16_t *)(0xF00500 + 63 * 8);
     volatile uint8_t  *b = (volatile uint8_t  *)(0xF00500 + 63 * 8);
     s[0] = DOS_MOUSE_X; s[1] = DOS_MOUSE_Y; b[4] = 63; b[5] = 0; b[6] = 1; b[7] = 0;
@@ -70,12 +86,12 @@ static inline void dos_mouse_update(void) {
     s[0] = DOS_MOUSE_X; s[1] = DOS_MOUSE_Y;
 }
 static inline void dos_vsync(void) { dos_mouse_update(); uint32_t t = DOS_FRAME_TICK; while (DOS_FRAME_TICK == t) {} }
-static inline void dos_cls(uint8_t c) { DMA_DST = 0x110000; DMA_LEN = 640 * 480; DMA_VAL = c; DMA_CMD = 1; }
+static inline void dos_cls(uint8_t c) { DMA_DST = 0x120000; DMA_LEN = 640 * 480; DMA_VAL = c; DMA_CMD = 1; }
 static inline void dos_pixel(int x, int y, uint8_t c) { if ((uint32_t)x < 640 && (uint32_t)y < 480) DOS_VRAM[y * 640 + x] = c; }
 static inline void dos_fill_rect(int x, int y, int w, int h, uint8_t c) {
     if (x < 0) { w += x; x = 0; } if (y < 0) { h += y; y = 0; }
     if (x + w > 640) w = 640 - x; if (y + h > 480) h = 480 - y;
-    for (int r = 0; r < h && w > 0; r++) { DMA_DST = 0x110000 + (uint32_t)(y + r) * 640 + (uint32_t)x; DMA_LEN = (uint32_t)w; DMA_VAL = c; DMA_CMD = 1; }
+    for (int r = 0; r < h && w > 0; r++) { DMA_DST = 0x120000 + (uint32_t)(y + r) * 640 + (uint32_t)x; DMA_LEN = (uint32_t)w; DMA_VAL = c; DMA_CMD = 1; }
 }
 static inline void dos_rect(int x, int y, int w, int h, uint8_t c) { dos_fill_rect(x, y, w, 1, c); dos_fill_rect(x, y + h - 1, w, 1, c); dos_fill_rect(x, y, 1, h, c); dos_fill_rect(x + w - 1, y, 1, h, c); }
 static inline void dos_spr_set(int slot, int x, int y, uint8_t pat, uint8_t attr) { uint32_t b = SPR_OAM_BASE + (uint32_t)(slot & 63) * 8; *(volatile int16_t *)b = (int16_t)x; *(volatile int16_t *)(b + 2) = (int16_t)y; *(volatile uint8_t *)(b + 4) = pat; *(volatile uint8_t *)(b + 5) = attr; }
@@ -89,8 +105,8 @@ static inline void dos_ay_tone(int chip, int ch, uint16_t per, uint8_t vol) {
     *(volatile uint8_t *)(b + 7) = m; *(volatile uint8_t *)(b + 8 + ch) = vol & 0x0F;
 }
 static inline void dos_ay_stop(void) { for (int c = 1; c <= 2; c++) for (int ch = 0; ch < 3; ch++) dos_ay_tone(c, ch, 0, 0); }
-static uint32_t dos_file_load(const char *fn, void *dst, uint32_t max_l) { dos_strcpy((char *)0x1A0000, fn, 64); DOS_DISK_DEV = 1; DOS_FILE_NAME_PTR = 0x1A0000; DOS_FILE_BUF_PTR = (uint32_t)dst; DOS_FILE_LEN = max_l; DOS_FILE_CMD = 2; return DOS_FILE_LEN; }
-static void dos_file_save(const char *fn, const void *src, uint32_t len) { dos_strcpy((char *)0x1A0000, fn, 64); DOS_DISK_DEV = 1; DOS_FILE_NAME_PTR = 0x1A0000; DOS_FILE_BUF_PTR = (uint32_t)src; DOS_FILE_LEN = len; DOS_FILE_CMD = 1; }
+static uint32_t dos_file_load(const char *fn, void *dst, uint32_t max_l) { dos_strcpy((char *)0x1A0000, fn, 64); DOS_DISK_DEV = 1; DOS_FILE_NAME_PTR = 0x1A0000; DOS_FILE_BUF_PTR = (uint32_t)dst; DOS_FILE_LEN = max_l; DOS_FILE_CMD = 2; for (volatile uint32_t w = 0; w < 2000000UL && (DOS_FILE_CMD == 1 || DOS_FILE_CMD == 2); w++) {} return DOS_FILE_LEN; }
+static void dos_file_save(const char *fn, const void *src, uint32_t len) { dos_strcpy((char *)0x1A0000, fn, 64); DOS_DISK_DEV = 1; DOS_FILE_NAME_PTR = 0x1A0000; DOS_FILE_BUF_PTR = (uint32_t)src; DOS_FILE_LEN = len; DOS_FILE_CMD = 1; for (volatile uint32_t w = 0; w < 2000000UL && DOS_FILE_CMD == 1; w++) {} }
 
 static void dos_putc(int x, int y, char ch, uint8_t fg, uint8_t bg, int sc) {
     uint8_t idx = (uint8_t)ch;

@@ -87,7 +87,7 @@ int32_t buf_to_fp(const char *s) {
             if (den < 100000) { num = num * 10 + (*s - '0'); den *= 10; }
             s++;
         }
-        fp = (int32_t)((num * 65536UL) / den);
+        fp = (int32_t)(((num << 8) / den) << 8);
     }
     int32_t res = (ip << 16) + fp;
     return neg ? -res : res;
@@ -113,7 +113,7 @@ ArrayDesc arrays[MAX_ARRS];
 char arr_names[MAX_ARRS][16];
 int arr_cnt = 26;
 
-int32_t *array_heap = (int32_t *)0x160000;
+int32_t *array_heap = (int32_t *)0x170000;
 uint32_t rnd_seed = 0x12345678UL;
 
 void reset_data(void) {
@@ -123,7 +123,7 @@ void reset_data(void) {
     memset(arrays, 0, sizeof(arrays));
     memset(arr_names, 0, sizeof(arr_names));
     arr_cnt = 26;
-    array_heap = (int32_t *)0x160000;
+    array_heap = (int32_t *)0x170000;
 }
 
 int32_t fn_rnd(int32_t max_val) {
@@ -175,4 +175,14 @@ int32_t buf_to_int(const char *s) {
     return neg ? -v : v;
 }
 int run_disk_bin(const char *fname);
+
+#define TAPE_CMD (*(volatile uint16_t *)0xF0091C)
+static inline void tape_exec(uint8_t cmd) {
+    *(volatile uint16_t *)0xF0091C = (uint16_t)cmd;
+    for (volatile uint32_t tw = 0; tw < 2000000UL && (*(volatile uint16_t *)0xF0091C == 1 || *(volatile uint16_t *)0xF0091C == (uint16_t)cmd); tw++) {}
+}
+static inline void net_exec(uint8_t cmd) {
+    *(volatile uint8_t *)0xF0092F = cmd;
+    for (volatile uint32_t nw = 0; nw < 3000000UL && *(volatile uint8_t *)0xF0092F == cmd; nw++) {}
+}
 #endif

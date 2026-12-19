@@ -339,12 +339,12 @@ void dos_main(void) {
         }
         if ((click & 2) && mx >= 86 && mx < 606 && my >= 96 && my <= 430) {
             int row2 = (my >= 258) ? 1 : 0;
-            int slot = -1, ae = 0;
+            int slot = -1, ae = 0, bl = ts_bar_eighths[cur_ts], pe = ts_px_per_eighth[cur_ts], he = bl * 4;
             for (int i = 0; i < SLOTS; i++) {
                 int ee = event_eighths(sheet[i]);
-                int r2 = (ae >= 32);
-                int le = r2 ? (ae - 32) : ae;
-                int x0 = 86 + le * 16, x1 = x0 + ee * 16;
+                int r2 = (ae >= he);
+                int le = r2 ? (ae - he) : ae;
+                int x0 = 90 + le * pe, x1 = x0 + ee * pe;
                 if (r2 == row2 && mx >= x0 && mx < x1) { slot = i; break; }
                 ae += ee;
             }

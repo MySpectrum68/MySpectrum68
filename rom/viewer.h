@@ -8,7 +8,6 @@
 #ifndef DISK_DEV
 #define DISK_DEV      (*(volatile uint8_t  *)0xF0091D)
 #define TAPE_NAME_PTR (*(volatile uint32_t *)0xF00910)
-#define TAPE_CMD      (*(volatile uint8_t  *)0xF0091C)
 #endif
 #define IMG_ORIG_W (*(volatile uint32_t *)0xF00908)
 #define IMG_ORIG_H (*(volatile uint32_t *)0xF0090C)
@@ -40,27 +39,30 @@ void view_image_file(const char *fname, uint8_t dev) {
     fmode = 1;
     BORDER_COLOR = 0;
     cls();
+    TEXT_MODE = 0;
+    uint16_t saved_tmode = TEXT_MODE;
+    TEXT_MODE = 0;
 
     scpy((char *)0x1A0000, fname, 64);
     DISK_DEV = dev;
     TAPE_NAME_PTR = 0x1A0000;
     IMG_STATUS = 0;
-    TAPE_CMD = 5;
+    tape_exec(5);
 
     if (IMG_STATUS != 1) {
         ink = 10; paper = 0;
         print("Error loading image: "); print(fname); print("\nPress any key...");
         while (!KEY_IN) {}
-        fmode = saved_fmode; BORDER_COLOR = saved_bc;
+        fmode = saved_fmode; BORDER_COLOR = saved_bc; TEXT_MODE = saved_tmode;
         return;
     }
 
     // Сохраняем копию отрисованного кадра в верхнюю свободную RAM (0x300000), чтобы перерисовывать оверлей
-    memcpy((void *)0x300000, (const void *)0x110000, 640 * 480);
+    memcpy((void *)0x300000, (const void *)0x120000, 640 * 480);
 
     int show_info = 1;
     while (1) {
-        memcpy((void *)0x110000, (const void *)0x300000, 640 * 480);
+        memcpy((void *)0x120000, (const void *)0x300000, 640 * 480);
         if (show_info) {
             for (int c = 0; c < 80; c++) putc_xy(c * 8, 0, ' ', 15, 1);
             char wb[12], hb[12];
@@ -84,6 +86,7 @@ void view_image_file(const char *fname, uint8_t dev) {
 
     fmode = saved_fmode;
     BORDER_COLOR = saved_bc;
+    TEXT_MODE = saved_tmode;
 }
 
 #endif

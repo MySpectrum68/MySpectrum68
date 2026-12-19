@@ -25,7 +25,7 @@ clear_bss:
 zero_bss:
     cmp.l %a1, %a2
     beq run_main
-    clr.b (%a1)+
+    clr.l (%a1)+
     bra zero_bss
 run_main:
     move.w #0x2000, %sr

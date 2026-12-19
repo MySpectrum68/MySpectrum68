@@ -67,11 +67,11 @@ static int cp866_to_utf8(const char *src, uint8_t *dst, int max_out) {
 }
 
 static int mesh_tcp_send_raw(const uint8_t *data, int len) {
-    uint8_t *tx = (uint8_t *)0x1A1000;
+    uint8_t *tx = (uint8_t *)0x19C000;
     for (int i = 0; i < len; i++) tx[i] = data[i];
-    NET_BUF_PTR = 0x1A1000;
+    NET_BUF_PTR = 0x19C000;
     NET_LEN     = (uint32_t)len;
-    NET_CMD     = 3;
+    net_exec(3);
     return (NET_STATUS == 1);
 }
 
@@ -88,7 +88,7 @@ static void mesh_send_want_config(void) {
 static int mesh_send_text(const char *msg) {
     uint8_t u8[210];
     int mlen = cp866_to_utf8(msg, u8, 208);
-    if (mlen <= 0 || mlen > 200) return 0;
+    if (mlen <= 0 || mlen > 206) return 0;
     uint8_t data_pb[220]; int dp = 0;
     data_pb[dp++] = 0x08; data_pb[dp++] = 0x01;
     data_pb[dp++] = 0x12;
@@ -293,7 +293,16 @@ static void mesh_edit_ip(void) {
     }
 }
 
+static void mesh_add_line(char chat_lines[][76], int *chat_cnt, const char *s) {
+    if (*chat_cnt < 18) { scpy(chat_lines[(*chat_cnt)++], s, 76); }
+    else {
+        for (int i = 0; i < 17; i++) scpy(chat_lines[i], chat_lines[i + 1], 76);
+        scpy(chat_lines[17], s, 76);
+    }
+}
+
 void run_meshtastic(void) {
+    TEXT_MODE = 1; fmode = 1; ink = 15; paper = 0; cls();
     int saved_fmode = fmode;
     fmode = 1;
     int connected = 0;
@@ -306,13 +315,7 @@ void run_meshtastic(void) {
     mesh_rx_len = 0;
     mesh_rx_bytes = 0;
 
-    auto void add_chat(const char *s) {
-        if (chat_cnt < 18) { scpy(chat_lines[chat_cnt++], s, 76); }
-        else {
-            for (int i = 0; i < 17; i++) scpy(chat_lines[i], chat_lines[i + 1], 76);
-            scpy(chat_lines[17], s, 76);
-        }
-    };
+    #define add_chat(str_arg) mesh_add_line(chat_lines, &chat_cnt, (str_arg))
 
     add_chat("* Meshtastic LoRa Terminal (Heltec V3 TCP 4403)");
     add_chat("* [C] Connect  [I] IP  [Tab] Channel  [H] Headers  [Esc] Exit");
@@ -327,11 +330,11 @@ void run_meshtastic(void) {
     while (1) {
         if (redraw) {
             redraw = 0;
-            for (int i = 0; i < 640 * 480; i++) vram[i] = 0;
+            TEXT_MODE = 1; for (int i = 80; i < 2400; i++) TEXT_RAM[i] = 0x0F20;
             BORDER_COLOR = 0;
 
             for (int c = 0; c < 80; c++) putc_xy(c * 8, 0, ' ', 15, 1);
-            mesh_puts(2, 0, "MESHTASTIC LoRa TERMINAL  |  MySpectrum32", 14, 1);
+            mesh_puts(2, 0, "MESHTASTIC LoRa TERMINAL  |  MySpectrum68", 14, 1);
 
             char ip_s[20];
             int j = 0; while (j < 19 && BIOS_CFG->mesh_ip[j]) { ip_s[j] = BIOS_CFG->mesh_ip[j]; j++; }
@@ -341,6 +344,7 @@ void run_meshtastic(void) {
             mesh_puts(5, 2, ip_s, 15, 0);
             mesh_puts(21, 2, ch_names[mesh_channel & 7], 14, 0);
             mesh_puts(36, 2, "St:", 11, 0);
+            mesh_puts(39, 2, "                    ", 15, 0);
             mesh_puts(39, 2, status_msg, connected ? 12 : 10, 0);
             if (connected) {
                 char rxb[16]; int_to_buf(mesh_rx_bytes, rxb);
@@ -355,7 +359,9 @@ void run_meshtastic(void) {
 
             for (int i = 0; i < chat_cnt; i++) {
                 uint8_t col = (chat_lines[i][0] == '*') ? 14 : ((chat_lines[i][0] == '>') ? 13 : 15);
+                int cl = 0; while (chat_lines[i][cl] && cl < 76) cl++;
                 mesh_puts(2, 5 + i, chat_lines[i], col, 0);
+                for (int sp = cl; sp < 76; sp++) putc_xy((2 + sp) * 8, (5 + i) * 16, ' ', 15, 0);
             }
 
             mesh_puts(2, 25, "MSG>", 12, 0);
@@ -369,14 +375,14 @@ void run_meshtastic(void) {
         if (connected && (++poll_div >= 400)) {
             poll_div = 0;
             while (1) {
-                NET_BUF_PTR = 0x1A2000;
+                NET_BUF_PTR = 0x19D000;
                 NET_LEN     = 4096;
-                NET_CMD     = 4;
+                net_exec(4);
                 if (NET_STATUS == 0xFF) {
                     // Тихо переподключаемся (у ESP32 таймаут простоя TCP без heartbeat)
                     NET_HOST_PTR = 0x1A0000;
                     NET_PORT     = BIOS_CFG->mesh_port ? BIOS_CFG->mesh_port : 4403;
-                    NET_CMD      = 2;
+                    net_exec(2);
                     if (NET_STATUS != 1) {
                         connected = 0;
                         scpy(status_msg, "OFFLINE", 32);
@@ -386,7 +392,7 @@ void run_meshtastic(void) {
                     break;
                 }
                 if (NET_STATUS != 1 || NET_LEN == 0) break;
-                uint8_t *rx = (uint8_t *)0x1A2000;
+                uint8_t *rx = (uint8_t *)0x19D000;
                 int n = (int)NET_LEN;
                 mesh_rx_bytes += (uint32_t)n;
                 redraw = 1;
@@ -471,7 +477,7 @@ void run_meshtastic(void) {
         if (!k) continue;
 
         if (k == 27) {
-            if (connected) { NET_CMD = 5; }
+            if (connected) { NET_CMD = 5; for (volatile uint32_t w = 0; w < 200000UL && NET_CMD == 5; w++) {} }
             fmode = saved_fmode;
             return;
         } else if (in_len == 0 && (k == 'h' || k == 'H')) {
@@ -492,7 +498,7 @@ void run_meshtastic(void) {
             hbuf[j] = 0;
             NET_HOST_PTR = 0x1A0000;
             NET_PORT     = BIOS_CFG->mesh_port ? BIOS_CFG->mesh_port : 4403;
-            NET_CMD      = 2;
+            net_exec(2);
             if (NET_STATUS == 1) {
                 connected = 1;
                 mesh_rx_len = 0;

@@ -10,8 +10,8 @@
 static uint8_t mouse_prev_btn = 0;
 
 void mouse_init_cursor(void) {
-    // Спрайт №63 в таблице паттернов (0x100000 + 63 * 256)
-    uint8_t *pat = (uint8_t *)(0x100000 + 63 * 256);
+    // Спрайт №63 в таблице паттернов (0x1E0000 + 63 * 256)
+    uint8_t *pat = (uint8_t *)(0x1E0000 + 63 * 256);
     static const char *arrow[16] = {
         "1...............",
         "11..............",
@@ -34,7 +34,7 @@ void mouse_init_cursor(void) {
         for (int x = 0; x < 16; x++) {
             char c = arrow[y][x];
             // 0=прозрачный, 1=чёрный контур, 15=белая заливка (на аппаратной спрайтовой палитре 0=транспарент, 1=чёрный/синий, 15=белый)
-            pat[y * 16 + x] = (c == '1') ? 16 : ((c == '2') ? 15 : 0);
+            pat[y * 16 + x] = (c == '1') ? 1 : ((c == '2') ? 15 : 0);
         }
     }
     volatile uint16_t *spr63 = (volatile uint16_t *)(0xF00500 + 63 * 8);
@@ -43,7 +43,7 @@ void mouse_init_cursor(void) {
     spr63[1] = 240;
     spr63_b[4] = 63; // pattern 63
     spr63_b[5] = 0;
-    spr63_b[6] = 1;  // visible = 1
+    spr63_b[5] = 1; spr63_b[5] = 1; spr63_b[6] = 1;  // visible = 1
     spr63_b[7] = 0;
 }
 

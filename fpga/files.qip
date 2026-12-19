@@ -1,0 +1,15 @@
+set_global_assignment -name SYSTEMVERILOG_FILE MySpectrum68.sv
+set_global_assignment -name VERILOG_FILE video_68.v
+
+set_global_assignment -name VERILOG_FILE rtl/ddram_68.v
+set_global_assignment -name VERILOG_FILE rtl/rom_68.v
+set_global_assignment -name VERILOG_FILE rtl/sysmem_68.v
+set_global_assignment -name VERILOG_FILE rtl/vram_68.v
+set_global_assignment -name VERILOG_FILE rtl/kbd_68.v
+set_global_assignment -name VERILOG_FILE rtl/trace_log_68.v
+
+set_global_assignment -name VERILOG_FILE rtl/oam_sprites.v
+
+set_global_assignment -name HEX_FILE font16.hex
+
+set_global_assignment -name HEX_FILE font8.hex

@@ -17,7 +17,7 @@ typedef struct {
     uint8_t link_id[78]; // 0 = обычный текст, 1..250 = номер гиперссылки
 } WebRow;
 
-static WebRow *web_rows = (WebRow *)0x2C0000; // До 1200 строк в RAM
+static WebRow *web_rows = (WebRow *)0x180000; // До 1200 строк в RAM
 static int web_row_cnt = 0;
 static int web_link_cnt = 0;
 
@@ -32,7 +32,7 @@ static void web_layout_document(const char *src) {
     uint8_t cur_link = 0;
     for (int c = 0; c < 78; c++) { web_rows[0].text[c] = 0; web_rows[0].link_id[c] = 0; }
 
-    for (int i = 0; src[i] && web_row_cnt < 1190; i++) {
+    for (int i = 0; src[i] && web_row_cnt < 1188; i++) {
         uint8_t ch = (uint8_t)src[i];
         if (ch == 0x01 && src[i + 1]) {
             cur_link = (uint8_t)src[++i];
@@ -104,6 +104,7 @@ static void sync_visible_link(int top_row, int *sel_link, int force_first) {
 }
 
 void run_browser(const char *start_url) {
+    TEXT_MODE = 1; fmode = 1; ink = 15; paper = 1; cls();
     int saved_fmode = fmode;
     fmode = 1; // 80x30
     mouse_show(1);
@@ -127,7 +128,7 @@ void run_browser(const char *start_url) {
     while (1) {
         if (initial_edit) {
             initial_edit = 0;
-            for (int i = 0; i < 640 * 480; i++) vram[i] = 15;
+            for (int i = 160; i < 2320; i++) TEXT_RAM[i] = 0xF020;
             BORDER_COLOR = 1;
             for (int c = 0; c < 80; c++) { putc_xy(c * 8, 0, ' ', 15, 1); putc_xy(c * 8, 16, ' ', 0, 7); putc_xy(c * 8, 464, ' ', 15, 1); }
             web_puts(1, 0, "CATEYE-68 WEB BROWSER  |  MySpectrum68", 14, 1);
@@ -147,6 +148,7 @@ void run_browser(const char *start_url) {
             NET_HOST_PTR = 0x1A0000;
             NET_PORT     = enc_mode;
             NET_CMD      = 8;
+            for (volatile uint32_t w = 0; w < 500000UL && NET_CMD == 8; w++) {}
 
             if (NET_STATUS == 1) {
                 web_link_cnt = (int)NET_PORT;
@@ -169,7 +171,7 @@ void run_browser(const char *start_url) {
 
         if (redraw) {
             redraw = 0;
-            for (int i = 0; i < 640 * 480; i++) vram[i] = 15; // Белый фон страницы
+            for (int i = 160; i < 2320; i++) TEXT_RAM[i] = 0xF020; // Белый фон страницы
             BORDER_COLOR = 1;
 
             // Шапка браузера
@@ -184,19 +186,22 @@ void run_browser(const char *start_url) {
             // Текст страницы (строки 2..28 = 27 строк)
             for (int r = 0; r < 27; r++) {
                 int ri = top_row + r;
-                if (ri >= web_row_cnt) break;
-                for (int c = 0; web_rows[ri].text[c] && c < 78; c++) {
-                    uint8_t lid = web_rows[ri].link_id[c];
-                    uint8_t fg = 0, bg = 15;
-                    if (lid > 0) {
-                        if (lid == sel_link) { fg = 15; bg = 1; } // Активная ссылка
-                        else { fg = 1; bg = 15; }                 // Обычная ссылка
+                int c = 0;
+                if (ri < web_row_cnt) {
+                    for (; web_rows[ri].text[c] && c < 78; c++) {
+                        uint8_t lid = web_rows[ri].link_id[c];
+                        uint8_t fg = 0, bg = 15;
+                        if (lid > 0) {
+                            if (lid == sel_link) { fg = 15; bg = 1; }
+                            else { fg = 1; bg = 15; }
+                        }
+                        putc_xy((1 + c) * 8, (2 + r) * 16, web_rows[ri].text[c], fg, bg);
                     }
-                    putc_xy((1 + c) * 8, (2 + r) * 16, web_rows[ri].text[c], fg, bg);
                 }
+                for (; c < 78; c++) putc_xy((1 + c) * 8, (2 + r) * 16, ' ', 0, 15);
+                putc_xy(0, (2 + r) * 16, ' ', 0, 15);
             }
 
-            // Полоса прокрутки справа (колонка 79)
             for (int r = 0; r < 27; r++) putc_xy(79 * 8, (2 + r) * 16, (char)176, 8, 7);
             if (web_row_cnt > 27) {
                 int thumb = (top_row * 26) / (web_row_cnt - 27);
