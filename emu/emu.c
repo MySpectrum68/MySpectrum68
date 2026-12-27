@@ -1,3 +1,4 @@
+#include <time.h>
 #include <sys/stat.h>
 #include <netinet/tcp.h>
 #include <errno.h>
@@ -17,7 +18,38 @@ static uint16_t emu_text_ram[8192];
 #include <dirent.h>
 #include "m68k.h"
 #include "sound.h"
+#include "chunk_layer.h"
+#include "test_hooks.h"
 #include "../rom/fonts.h"
+
+/* Make the emulator runnable from any directory by using the checkout that
+ * contains the executable (rom/, disk/, tape/ and emu/).  MYSPEC_ROOT can
+ * override it for launchers or relocated binaries. */
+static void set_myspec_root(void) {
+    const char *root = getenv("MYSPEC_ROOT");
+    if (root && root[0]) {
+        if (chdir(root) == 0) return;
+    }
+#if defined(__linux__)
+    {
+        char exe[1024];
+        ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+        if (n > 0) {
+            char *slash;
+            exe[n] = 0;
+            slash = strrchr(exe, '/');
+            if (slash) {
+                *slash = 0;
+                slash = strrchr(exe, '/');
+                if (slash) {
+                    *slash = 0;
+                    if (exe[0]) (void)chdir(exe);
+                }
+            }
+        }
+    }
+#endif
+}
 static void osd_puts(SDL_Renderer *ren, int x, int y, const char *s, int sc, uint8_t r, uint8_t g, uint8_t b) {
     SDL_SetRenderDrawColor(ren, r, g, b, 255);
     while (*s) {
@@ -73,7 +105,10 @@ static void draw_fullscreen_sidebars(SDL_Renderer *ren, SDL_Window *w, int ru_la
 
 
 uint8_t rom[256*1024];
-uint8_t ram[4*1024*1024];
+/* Guest RAM covers 0x100000..0x5FFFFF (5 MB).  Firmware uses 0x500000 as a
+ * scratch/flood-fill stack, so a 4 MB array is not enough for the advertised
+ * map. */
+uint8_t ram[5*1024*1024];
 uint8_t io[65536];
 int vram_dirty = 1;
 int cpu_yield = 0;
@@ -103,19 +138,44 @@ void clean_rel_path(char *clean, const char *raw, int *has_dot) {
     clean[j] = 0;
 }
 
-void make_path(char *dst, size_t dsz, const char *raw, int is_disk) {
-    char clean[64]; int has_dot = 0;
-    clean_rel_path(clean, raw, &has_dot);
-    if (!clean[0]) strcpy(clean, "NONAME");
-    if (has_dot) snprintf(dst, dsz, "/mnt/f/MySpectrum32/%s/%s", is_disk ? "disk" : "tape", clean);
-    else if (is_disk) snprintf(dst, dsz, "/mnt/f/MySpectrum32/disk/%s.BAS", clean);
-    else snprintf(dst, dsz, "/mnt/f/MySpectrum32/tape/%s.TAP", clean);
+static int try_resolve_ci(const char *dir, const char *fname, char *out, size_t osz) {
+char cand[512];
+snprintf(cand, sizeof(cand), "%s/%s", dir, fname);
+struct stat st;
+if (stat(cand, &st) == 0 && S_ISREG(st.st_mode)) { snprintf(out, osz, "%s", cand); return 1; }
+DIR *d = opendir(dir);
+if (!d) return 0;
+struct dirent *de;
+while ((de = readdir(d))) {
+if (strcasecmp(de->d_name, fname) == 0) {
+snprintf(cand, sizeof(cand), "%s/%s", dir, de->d_name);
+if (stat(cand, &st) == 0 && S_ISREG(st.st_mode)) { closedir(d); snprintf(out, osz, "%s", cand); return 1; }
 }
-
+}
+closedir(d);
+return 0;
+}
+void make_path(char *dst, size_t dsz, const char *raw, int is_disk) {
+char clean[64]; int has_dot = 0;
+clean_rel_path(clean, raw, &has_dot);
+if (!clean[0]) strcpy(clean, "NONAME");
+const char *base_dir = is_disk ? "disk" : "tape";
+char with_ext[80];
+if (has_dot) snprintf(with_ext, sizeof(with_ext), "%s", clean);
+else snprintf(with_ext, sizeof(with_ext), "%s.%s", clean, is_disk ? "BAS" : "TAP");
+if (try_resolve_ci(base_dir, with_ext, dst, dsz)) return;
+if (is_disk && try_resolve_ci("disk/PROGRAMM", with_ext, dst, dsz)) return;
+if (!has_dot && is_disk) {
+char as_bin[80]; snprintf(as_bin, sizeof(as_bin), "%s.BIN", clean);
+if (try_resolve_ci(base_dir, as_bin, dst, dsz)) return;
+if (try_resolve_ci("disk/PROGRAMM", as_bin, dst, dsz)) return;
+}
+snprintf(dst, dsz, "%s/%s", base_dir, with_ext);
+}
 void handle_io_cmd(uint8_t cmd) {
     io[0x91C] = 0xFF;
     uint32_t nptr = r32(io, 0x910), bptr = r32(io, 0x914), len = r32(io, 0x918);
-    int is_disk = (io[0x91D] == 1);
+    int is_disk = (io[0x91F] == 1);
     char raw[64] = {0}, path[180], clean_dir[64] = {0};
     if (nptr >= 0x100000 && nptr < 0x600000) memcpy(raw, &ram[nptr - 0x100000], 63);
     make_path(path, sizeof(path), raw, is_disk);
@@ -133,8 +193,8 @@ void handle_io_cmd(uint8_t cmd) {
         } else { ram[bptr - 0x100000] = 0; w32(io, 0x918, 0xFFFFFFFF); }
     } else if (cmd == 3 && bptr >= 0x100000 && bptr < 0x600000) {
         char dpath[180], item_path[360];
-        if (is_disk && clean_dir[0]) snprintf(dpath, sizeof(dpath), "/mnt/f/MySpectrum32/disk/PROGRAMM/%s", clean_dir);
-        else strcpy(dpath, is_disk ? "/mnt/f/MySpectrum32/disk/PROGRAMM" : "/mnt/f/MySpectrum32/tape");
+        if (is_disk && clean_dir[0]) snprintf(dpath, sizeof(dpath), "disk/PROGRAMM/%s", clean_dir);
+        else strcpy(dpath, is_disk ? "disk/PROGRAMM" : "tape");
         DIR *d = opendir(dpath);
         char *out = (char *)&ram[bptr - 0x100000]; out[0] = 0;
         if (d) {
@@ -153,23 +213,23 @@ void handle_io_cmd(uint8_t cmd) {
         if (!out[0]) strcpy(out, is_disk ? "(Folder is empty)" : "(Tape is empty)");
     } else if (cmd == 4) {
         char raw_target[180];
-        if (is_disk && clean_dir[0]) snprintf(raw_target, sizeof(raw_target), "/mnt/f/MySpectrum32/disk/PROGRAMM/%s", clean_dir);
+        if (is_disk && clean_dir[0]) snprintf(raw_target, sizeof(raw_target), "disk/PROGRAMM/%s", clean_dir);
         else strcpy(raw_target, path);
         if (remove(raw_target) != 0) rmdir(raw_target);
     } else if (cmd == 6 && is_disk && clean_dir[0]) {
         char mkp[180];
-        snprintf(mkp, sizeof(mkp), "/mnt/f/MySpectrum32/disk/PROGRAMM/%s", clean_dir);
+        snprintf(mkp, sizeof(mkp), "disk/PROGRAMM/%s", clean_dir);
         mkdir(mkp, 0777);
     } else if (cmd == 7 && is_disk && clean_dir[0] && bptr >= 0x100000 && bptr < 0x600000) {
         char old_p[180], new_p[180], new_clean[64] = {0};
         clean_rel_path(new_clean, (const char *)&ram[bptr - 0x100000], NULL);
         if (new_clean[0]) {
-            snprintf(old_p, sizeof(old_p), "/mnt/f/MySpectrum32/disk/PROGRAMM/%s", clean_dir);
-            snprintf(new_p, sizeof(new_p), "/mnt/f/MySpectrum32/disk/PROGRAMM/%s", new_clean);
+            snprintf(old_p, sizeof(old_p), "disk/PROGRAMM/%s", clean_dir);
+            snprintf(new_p, sizeof(new_p), "disk/PROGRAMM/%s", new_clean);
             rename(old_p, new_p);
         }
     }
-    io[0x91C] = 0x00;
+    w16(io, 0x91C, 0x00FF);
 }
 
 static int net_sock = -1;
@@ -361,7 +421,67 @@ static void fetch_and_parse_web(const char *url_in) {
     io[0x92E] = 1; free(raw);
 }
 
+/* AI Studio uses NET_CMD=8 with its prompt at 0x250000 and response buffer at
+ * 0x254000.  The browser uses the same command but a different host pointer,
+ * so the two paths can coexist without changing the applications. */
+static void ai_bridge_exec(uint32_t host_ptr, uint16_t with_scr,
+                           uint32_t buf_ptr, uint32_t max_len) {
+    if (host_ptr < 0x100000 || host_ptr >= 0x600000 ||
+        buf_ptr < 0x100000 || buf_ptr + max_len > 0x600000) {
+        io[0x92E] = 0xFF;
+        return;
+    }
+    const char *prompt = (const char *)&ram[host_ptr - 0x100000];
+    size_t plen = 0;
+    while (plen < 511 && prompt[plen]) plen++;
+
+    FILE *f = fopen("/tmp/myspec_ai_req.bin", "wb");
+    if (!f) { io[0x92E] = 0xFF; return; }
+    fwrite(prompt, 1, plen, f);
+    fclose(f);
+
+    char cmd[512];
+    if (with_scr) {
+        f = fopen("/tmp/myspec_ai_fb.bin", "wb");
+        if (!f) { io[0x92E] = 0xFF; return; }
+        fwrite(&ram[0x100000], 1, 307200, f);
+        fclose(f);
+        f = fopen("/tmp/myspec_ai_pal.bin", "wb");
+        if (!f) { io[0x92E] = 0xFF; return; }
+        for (int i = 0; i < 256; i++) {
+            uint32_t c = r32(io, 0x100 + i * 4);
+            uint8_t rgb[3] = { (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c };
+            fwrite(rgb, 1, 3, f);
+        }
+        fclose(f);
+        snprintf(cmd, sizeof(cmd),
+            "python3 disk/ai/ai_bridge.py "
+            "/tmp/myspec_ai_req.bin /tmp/myspec_ai_resp.bin 1 "
+            "/tmp/myspec_ai_fb.bin /tmp/myspec_ai_pal.bin 2>/dev/null");
+    } else {
+        snprintf(cmd, sizeof(cmd),
+            "python3 disk/ai/ai_bridge.py "
+            "/tmp/myspec_ai_req.bin /tmp/myspec_ai_resp.bin 0 2>/dev/null");
+    }
+    remove("/tmp/myspec_ai_resp.bin");
+    int rc = system(cmd);
+    f = fopen("/tmp/myspec_ai_resp.bin", "rb");
+    if (!f || rc != 0) {
+        if (f) fclose(f);
+        w32(io, 0x92A, 0);
+        io[0x92E] = 0xFF;
+        return;
+    }
+    uint32_t cap = (max_len > 1) ? max_len - 1 : 0;
+    size_t got = fread(&ram[buf_ptr - 0x100000], 1, cap, f);
+    fclose(f);
+    ram[buf_ptr - 0x100000 + got] = 0;
+    w32(io, 0x92A, (uint32_t)got);
+    io[0x92E] = (got > 0) ? 1 : 0xFF;
+}
+
 void handle_net_cmd(uint8_t cmd) {
+    io[0x92F] = 0;              /* synchronous handler: acknowledge first */
     uint32_t host_ptr = r32(io, 0x920);
     uint16_t port     = r16(io, 0x924);
     uint32_t buf_ptr  = r32(io, 0x926);
@@ -372,7 +492,7 @@ void handle_net_cmd(uint8_t cmd) {
         strncpy(host, (char *)&ram[host_ptr - 0x100000], 127);
     }
 
-    if (cmd == 1) { // PING (TCP connect probe к порту 80/443/4403 или системный ping)
+    if (cmd == 1) { // PING (TCP connect probe Рє РїРѕСЂС‚Сѓ 80/443/4403 РёР»Рё СЃРёСЃС‚РµРјРЅС‹Р№ ping)
         struct timeval t1, t2;
         gettimeofday(&t1, NULL);
         char syscmd[256];
@@ -448,8 +568,11 @@ void handle_net_cmd(uint8_t cmd) {
             if (strlen(out) > 220) break;
         }
         io[0x92E] = out[0] ? 1 : 0xFF;
-    } else if (cmd == 8) { // HTTP/HTTPS WEB FETCH
-        fetch_and_parse_web(host);
+    } else if (cmd == 8) { // HTTP/HTTPS WEB FETCH or AI Studio
+        if (host_ptr == 0x250000 && buf_ptr == 0x254000)
+            ai_bridge_exec(host_ptr, port, buf_ptr, len);
+        else
+            fetch_and_parse_web(host);
     } else if (cmd == 7) { // ARP table
         if (buf_ptr < 0x100000 || buf_ptr + 4096 > 0x600000) { io[0x92E] = 0xFF; return; }
         char *out = (char *)&ram[buf_ptr - 0x100000];
@@ -470,7 +593,7 @@ void handle_net_cmd(uint8_t cmd) {
 
 void handle_dma_cmd(uint8_t cmd) {
     uint32_t src = r32(io, 0x10), dst = r32(io, 0x14), len = r32(io, 0x18);
-    uint8_t val = io[0x1D];
+    uint8_t val = io[0x1C];
     if (cmd == 1 && dst >= 0x100000 && dst + len <= 0x600000) {
         memset(&ram[dst - 0x100000], val, len);
         if (dst < 0x200000) vram_dirty = 1;
@@ -481,6 +604,26 @@ void handle_dma_cmd(uint8_t cmd) {
     io[0x1F] = 0;
 }
 
+static FILE *vhd_fp = NULL;
+static void vhd_init(void) {
+if (!vhd_fp) vhd_fp = fopen("disk/boot.vhd", "r+b");
+if (!vhd_fp) vhd_fp = fopen("disk/boot.vhd", "rb");
+if (vhd_fp) { io[0x954] = 0; io[0x955] = 2; }
+}
+static void handle_sd_cmd(uint8_t cmd) {
+if (!vhd_fp) { io[0x955] = 0; return; }
+uint32_t lba = ((uint32_t)r16(io, 0x950) << 16) | (uint32_t)r16(io, 0x952);
+if ((cmd & 1) && lba < 32768) {
+fseek(vhd_fp, (long)lba * 512L, SEEK_SET);
+{ size_t r = fread(&io[0xC00], 1, 512, vhd_fp); (void)r; }
+} else if ((cmd & 4) && lba < 32768) {
+fseek(vhd_fp, (long)lba * 512L, SEEK_SET);
+fwrite(&io[0xC00], 1, 512, vhd_fp);
+fflush(vhd_fp);
+}
+io[0x954] = 0;
+io[0x955] = 2;
+}
 static void cfg_save(void);
 unsigned int m68k_read_memory_8(unsigned int a){
     if(a<0x40000) return rom[a];
@@ -504,12 +647,12 @@ unsigned int m68k_read_memory_32(unsigned int a){
 }
 void m68k_write_memory_8(unsigned int a, unsigned int v){
     if(a>=0x100000 && a<0x600000){ ram[a-0x100000]=v; if(a<0x480000) vram_dirty=1; }
-    else if(a>=0xF00000 && a<0xF10000){ io[a-0xF00000]=v; if(a<0xF00700) vram_dirty=1; if(a==0xF0001F) handle_dma_cmd(v); else if(a==0xF0091C) handle_io_cmd(v); else if(a==0xF0092F) handle_net_cmd(v); else if(a>=0xF00934 && a<=0xF00937){ vram_dirty=1; cfg_save(); } else if(a>=0xF00710 && a<0xF00720) snd_write_ay(0, a-0xF00710, v); else if(a>=0xF00720 && a<0xF00730) snd_write_ay(1, a-0xF00720, v); }
+    else if(a>=0xF00000 && a<0xF10000){ io[a-0xF00000]=v; if(a<0xF00700) vram_dirty=1; if(a==0xF0001F) handle_dma_cmd(v); else if(a==0xF0091C) handle_io_cmd(v); else if(a==0xF00955) handle_sd_cmd(v); else if(a==0xF0092F) handle_net_cmd(v); else if(a>=0xF00934 && a<=0xF00937){ vram_dirty=1; cfg_save(); } else if(a>=0xF00710 && a<0xF00720) snd_write_ay(0, a-0xF00710, v); else if(a>=0xF00720 && a<0xF00730) snd_write_ay(1, a-0xF00720, v); }
 }
 void m68k_write_memory_16(unsigned int a, unsigned int v){
     if(a>=0x100000 && a<0x600000){ w16(ram,a-0x100000,v); if(a<0x480000) vram_dirty=1; }
     else if(a>=0xF10000 && a<0xF14000){ emu_text_ram[(a-0xF10000)>>1] = (uint16_t)v; vram_dirty = 1; }
-    else if(a>=0xF00000 && a<0xF10000){ m68k_write_memory_8(a, (v>>8)&0xFF); m68k_write_memory_8(a+1, v&0xFF); }
+    else if(a==0xF0091C){ w16(io,0x91C,v); handle_io_cmd((uint8_t)(v&0xFF)); } else if(a==0xF00954){ w16(io,0x954,v); handle_sd_cmd((uint8_t)(v&0xFF)); } else if(a>=0xF00000 && a<0xF10000){ m68k_write_memory_8(a, (v>>8)&0xFF); m68k_write_memory_8(a+1, v&0xFF); }
 }
 void m68k_write_memory_32(unsigned int a, unsigned int v){
     if(a>=0x100000 && a<0x600000){ w32(ram,a-0x100000,v); if(a<0x480000) vram_dirty=1; }
@@ -520,15 +663,15 @@ static SDL_GameController *gpad[2] = {NULL, NULL};
 static uint8_t last_cfg_video = 0xFF;
 
 static void cfg_save(void) {
-    FILE *cf = fopen("/mnt/f/MySpectrum32/disk/SYSTEM.CFG", "wb");
+    FILE *cf = fopen("disk/SYSTEM.CFG", "wb");
     if (cf) {
-        uint8_t buf[4] = { io[0x934], io[0x935], io[0x936], 0x68 };
+        uint8_t buf[4] = { (uint8_t)(io[0x934] & 0x07), io[0x935], io[0x936], 0x68 };
         fwrite(buf, 1, 4, cf);
         fclose(cf);
     }
 }
-static void cfg_load(void) {
-    FILE *cf = fopen("/mnt/f/MySpectrum32/disk/SYSTEM.CFG", "rb");
+static void cfg_load(void) { vhd_init(); vhd_init();
+    FILE *cf = fopen("disk/SYSTEM.CFG", "rb");
     if (cf) {
         uint8_t buf[4] = {0};
         if (fread(buf, 1, 4, cf) == 4 && buf[3] == 0x68) {
@@ -560,7 +703,7 @@ static void scan_controllers(void) {
 static volatile uint16_t win_pad_state[2] = {0, 0};
 static void *winpad_thread(void *arg) {
     (void)arg;
-    FILE *fp = popen("/mnt/f/MySpectrum32/emu/winpad.exe 2>/dev/null", "r");
+    FILE *fp = popen("emu/winpad.exe 2>/dev/null", "r");
     if (!fp) return NULL;
     char line[64];
     unsigned int a = 0, b = 0;
@@ -577,7 +720,7 @@ static void start_winpad(void) {
     static int started = 0;
     if (!started) {
         started = 1;
-        if (access("/mnt/f/MySpectrum32/emu/winpad.exe", X_OK) != 0) return;
+        if (access("emu/winpad.exe", X_OK) != 0) return;
         pthread_t th;
         if (pthread_create(&th, NULL, winpad_thread, NULL) == 0) pthread_detach(th);
     }
@@ -639,8 +782,8 @@ int nmi_ack_cb(int int_level) {
     return M68K_INT_ACK_AUTOVECTOR;
 }
 void do_hw_reset(void) {
-    uint8_t c_v=io[0x934], c_j1=io[0x935], c_j2=io[0x936]; memset(io, 0, sizeof(io)); io[0x934]=c_v; io[0x935]=c_j1; io[0x936]=c_j2;
-    kh = kt = 0;
+    uint8_t c_v=(uint8_t)(io[0x934] & 0x07), c_j1=io[0x935], c_j2=io[0x936]; memset(io, 0, sizeof(io)); io[0x934]=c_v; io[0x935]=c_j1; io[0x936]=c_j2;
+    kh = kt = 0; memset(emu_text_ram, 0, sizeof(emu_text_ram));
     for (int i = 0; i < 16; i++) { snd_write_ay(0, i, 0); snd_write_ay(1, i, 0); }
     m68k_set_irq(0);
     m68k_set_int_ack_callback(nmi_ack_cb);
@@ -650,24 +793,31 @@ void do_hw_reset(void) {
 
 static int load_hex_font16 = 1;
 int main(int argc, char **argv){
-    FILE *f=fopen("/mnt/f/MySpectrum32/rom/boot.rom","rb");
+    set_myspec_root();
+    FILE *f=fopen("rom/boot.rom","rb");
     if(!f) return 1;
-    fread(rom,1,sizeof(rom),f); fclose(f);
+    { size_t r = fread(rom,1,sizeof(rom),f); (void)r; } fclose(f);
     m68k_init(); m68k_set_cpu_type(M68K_CPU_TYPE_68000); m68k_pulse_reset();
     cfg_load(); if (    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) < 0) printf("SDL_Init ERR: %s\n", SDL_GetError());
     sound_init(); scan_controllers();
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
     SDL_Window *w=SDL_CreateWindow("MySpectrum68 [ALT-DOS 68]  |  Ctrl+BkSp: RESET  |  F11: NMI",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1408,1088,SDL_WINDOW_RESIZABLE);
     SDL_ShowCursor(SDL_DISABLE);
+    { static uint8_t z_cur = 0; SDL_Cursor *blank_cur = SDL_CreateCursor(&z_cur, &z_cur, 8, 1, 0, 0); if (blank_cur) SDL_SetCursor(blank_cur); }
     SDL_Renderer *ren = SDL_CreateRenderer(w, -1, SDL_RENDERER_ACCELERATED);
     if (!ren) ren = SDL_CreateRenderer(w, -1, SDL_RENDERER_SOFTWARE);
     SDL_RenderSetLogicalSize(ren, 704, 544);
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 704, 544);
     uint32_t *px = (uint32_t *)calloc(704 * 544, sizeof(uint32_t));
     int run=1, ru_layout=0; SDL_Event e;
+    emu_key_evt_t test_keys[64]; int n_test_keys = emu_parse_keys(getenv("MYSPEC_KEYS"), test_keys, 64);
+    emu_shot_evt_t test_shots[16]; int n_test_shots = emu_parse_shots(getenv("MYSPEC_SHOTS"), test_shots, 16);
+    const char *quit_env = getenv("MYSPEC_QUIT_FRAME");
+    int test_quit_frame = quit_env ? atoi(quit_env) : -1;
+    int emu_frame = 0;
     const char *num_lo = "1234567890";
     const char *num_hi = "!@#$%^&*()";
-    // ЙЦУКЕН -> CP866
+    // Р™Р¦РЈРљР•Рќ -> CP866
     const uint8_t ru_map_lo[26] = {
         228,168,225,162,227,160,175,224,232,174,171,164,236,226,233,167,
         169,170,235,165,163,172,230,231,173,239
@@ -678,18 +828,18 @@ int main(int argc, char **argv){
     };
 
     while(run){
+        for(int ti=0; ti<n_test_keys; ti++)
+            if(test_keys[ti].frame == emu_frame) kpush((uint8_t)test_keys[ti].key);
         while(SDL_PollEvent(&e)){
             if(e.type==SDL_QUIT) run=0; else if(e.type==SDL_CONTROLLERDEVICEADDED || e.type==SDL_CONTROLLERDEVICEREMOVED) scan_controllers();
             else if(e.type==SDL_WINDOWEVENT && e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED) (void)w;
             else if(e.type==SDL_MOUSEMOTION || e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP){
                 int wx = (e.type==SDL_MOUSEMOTION) ? e.motion.x : e.button.x;
                 int wy = (e.type==SDL_MOUSEMOTION) ? e.motion.y : e.button.y;
-                // Пересчёт из окна 1056x816 (704x544 с бордюром 32px) в 640x480
-                float lx = (float)wx, ly = (float)wy;
-                SDL_RenderWindowToLogical(ren, wx, wy, &lx, &ly);
+                // РџРµСЂРµСЃС‡С‘С‚ РёР· РѕРєРЅР° 1056x816 (704x544 СЃ Р±РѕСЂРґСЋСЂРѕРј 32px) РІ 640x480
                 int b_off = (io[0x934] & 2) ? 0 : 32;
-                int mx = (int)lx - b_off;
-                int my = (int)ly - b_off;
+                int mx = wx - b_off;
+                int my = wy - b_off;
                 if(mx < 0) mx = 0; if(mx > 639) mx = 639;
                 if(my < 0) my = 0; if(my > 479) my = 479;
                 w16(io, 0x904, (uint16_t)mx);
@@ -700,9 +850,9 @@ int main(int argc, char **argv){
                 if(bstate & SDL_BUTTON(SDL_BUTTON_RIGHT)) mb |= 2;
                 if(bstate & SDL_BUTTON(SDL_BUTTON_MIDDLE)) mb |= 4;
                 io[0x901] = mb;
-                // Авто-обновление координат аппаратного спрайта №63 (если включён)
+                // РђРІС‚Рѕ-РѕР±РЅРѕРІР»РµРЅРёРµ РєРѕРѕСЂРґРёРЅР°С‚ Р°РїРїР°СЂР°С‚РЅРѕРіРѕ СЃРїСЂР°Р№С‚Р° в„–63 (РµСЃР»Рё РІРєР»СЋС‡С‘РЅ)
                 uint32_t s63 = 0x500 + 63 * 8;
-                if(io[s63 + 6] & 1){
+                if((io[s63 + 5] & 1) || (io[s63 + 6] & 1)){
                     w16(io, s63 + 0, (uint16_t)mx);
                     w16(io, s63 + 2, (uint16_t)my);
                 }
@@ -722,7 +872,7 @@ int main(int argc, char **argv){
                 else if((sc==SDL_SCANCODE_BACKSPACE && ctrl) || (sc==SDL_SCANCODE_F11 && ctrl) || sc==SDL_SCANCODE_PAUSE){ do_hw_reset(); }
                 else if(sc==SDL_SCANCODE_F11){ m68k_set_irq(7); }
                 else if(sc==SDL_SCANCODE_F9){
-                    FILE *pf=fopen("/mnt/f/MySpectrum32/emu/paste.bas","rb");
+                    FILE *pf=fopen("emu/paste.bas","rb");
                     if(pf){ int ch; while((ch=fgetc(pf))!=EOF){ if(ch==10)kpush(13); else if(ch>=32&&ch<127)kpush(ch); } fclose(pf); }
                 }
                 else if(sc==SDL_SCANCODE_F1 || sc==SDL_SCANCODE_INSERT || sc==SDL_SCANCODE_SCROLLLOCK ||
@@ -768,7 +918,7 @@ int main(int argc, char **argv){
                     else kpush(sh ? ('A'+idx) : ('a'+idx));
                 }
                 else if(sc>=SDL_SCANCODE_1 && sc<=SDL_SCANCODE_0){
-                    if(ru_layout && sh){ const char *rnum = "!\"№;%:?*()"; kpush(sc==SDL_SCANCODE_6?':':(sc==SDL_SCANCODE_7?'?':(sc==SDL_SCANCODE_4?';':(sc==SDL_SCANCODE_2?'"':num_hi[sc-SDL_SCANCODE_1])))); }
+                    if(ru_layout && sh){ const char *rnum = "!\"в„–;%:?*()"; kpush(sc==SDL_SCANCODE_6?':':(sc==SDL_SCANCODE_7?'?':(sc==SDL_SCANCODE_4?';':(sc==SDL_SCANCODE_2?'"':num_hi[sc-SDL_SCANCODE_1])))); }
                     else kpush(sh ? num_hi[sc-SDL_SCANCODE_1] : num_lo[sc-SDL_SCANCODE_1]);
                 }
                 else if(sc==SDL_SCANCODE_SPACE) kpush(' ');
@@ -801,7 +951,26 @@ int main(int argc, char **argv){
         if (ks[SDL_SCANCODE_DOWN]  || ks[SDL_SCANCODE_S]) pad |= 8;
         if (ks[SDL_SCANCODE_SPACE] || ks[SDL_SCANCODE_RETURN]) pad |= 16;
         io[0x902] = pad;
-        w32(io, 8, r32(io, 8) + 1);
+        uint32_t fcnt = r32(io, 0x28) + 1;
+w32(io, 0x28, fcnt);
+w32(io, 0x0C, fcnt);
+{
+static time_t last_rt = 0;
+time_t now_rt = time(NULL);
+if (now_rt != last_rt) {
+last_rt = now_rt;
+struct tm *lt = localtime(&now_rt);
+if (lt) {
+w16(io, 0x940, (uint16_t)(lt->tm_year + 1900));
+io[0x942] = (uint8_t)(lt->tm_mon + 1);
+io[0x943] = (uint8_t)lt->tm_mday;
+io[0x944] = (uint8_t)lt->tm_hour;
+io[0x945] = (uint8_t)lt->tm_min;
+io[0x946] = (uint8_t)lt->tm_sec;
+io[0x947] = (uint8_t)lt->tm_wday;
+}
+}
+}
         int cyc=0; cpu_yield=0; while(cyc<12000000 && !cpu_yield) cyc+=m68k_execute(200);
         uint16_t bf = snd_r16(0x702); if(bf > 0){ bf--; io[0x702]=bf>>8; io[0x703]=bf&0xFF; if(bf==0){ io[0x700]=0; io[0x701]=0; } }
         uint32_t vb=r32(io,0);
@@ -818,16 +987,24 @@ int main(int argc, char **argv){
                 for(int x=0;x<704;x++) dst[x]=row_bc;
             } else {
                 for(int x=0;x<32;x++) dst[x]=row_bc;
-                uint16_t scr_x = r16(io, 0x20), scr_y = r16(io, 0x22), stride = r16(io, 0x24);
-                if (stride < 640) stride = 640;
-                uint32_t a = vb + (uint32_t)(y - 32 + scr_y) * stride + scr_x;
-                if (a >= 0x100000 && a + 640 <= 0x600000) {
-                    const uint8_t *src = &ram[a - 0x100000];
-                    for (int x = 0; x < 640; x++) dst[32 + x] = pal[src[x]];
+                int wide = (io[0x934] & 8) != 0;
+                uint32_t scr_x = wide ? (r16(io, 0x08) & 1023U) : (r16(io, 0x08) % 640U);
+                uint32_t scr_y = wide ? (r16(io, 0x0A) & 511U)  : (r16(io, 0x0A) % 480U);
+                uint32_t sy = wide ? (((uint32_t)(y - 32) + scr_y) & 511U) : (((uint32_t)(y - 32) + scr_y) % 480U);
+                uint32_t stride = wide ? 1024U : 640U;
+                uint32_t row_base = vb + sy * stride;
+                if (row_base >= 0x100000 && row_base + stride <= 0x600000) {
+                    const uint8_t *src = &ram[row_base - 0x100000];
+                    if (wide) {
+                        for (uint32_t x = 0; x < 640; x++) dst[32 + x] = pal[src[(x + scr_x) & 1023U]];
+                    } else {
+                        for (uint32_t x = 0; x < 640; x++) dst[32 + x] = pal[src[(x + scr_x) % 640U]];
+                    }
                 }
-                for(int x=672;x<704;x++) dst[x]=row_bc;
+ for(int x=672;x<704;x++) dst[x]=row_bc;
             }
         }
+        emu_render_chunk_layer(px);
         for(int s=63; s>=0; s--){
             uint32_t sa = 0x500 + s*8;
             uint8_t attr = io[sa+5];
@@ -846,7 +1023,9 @@ int main(int argc, char **argv){
                     if(px_scr < 0 || px_scr >= 640) continue;
                     int src_x = (attr & 2) ? (dx >> 1) : dx;
                     if(attr & 4) src_x = 15 - src_x;
-                    uint8_t c = ram[0xE0000 + pat*256 + src_y*16 + src_x];
+                    uint8_t b4 = ram[0xE0000 + pat*128 + src_y*8 + (src_x >> 1)];
+                    uint8_t c = (src_x & 1) ? (b4 & 0x0F) : (b4 >> 4);
+
                     if(c != 0) px[(py_scr+32)*704 + (px_scr+32)] = r32(io, 0x100 + c*4);
                 }
             }
@@ -869,7 +1048,7 @@ int main(int argc, char **argv){
                     uint8_t fbyte = (t_sz == 1) ? font16[ch][py_scr & 15] :
                                     (t_sz == 2) ? font8[ch][py_scr & 7] : font8[ch][(py_scr >> 1) & 7];
                     int bit_on = (fbyte & (0x80 >> gx)) != 0;
-                    if (!t_tr || bit_on || bg != 0) {
+                    if (!t_tr || bit_on) {
                         uint8_t cidx = bit_on ? fg : bg;
                         px[(py_scr + 32) * 704 + (px_scr + 32)] = r32(io, 0x100 + cidx * 4);
                     }
@@ -906,6 +1085,10 @@ int main(int argc, char **argv){
         }
         draw_fullscreen_sidebars(ren, w, ru_layout);
         SDL_RenderPresent(ren);
+        for(int ti=0; ti<n_test_shots; ti++)
+            if(test_shots[ti].frame == emu_frame) emu_write_ppm(test_shots[ti].path, px, 704, 544);
+        emu_frame++;
+        if(test_quit_frame >= 0 && emu_frame >= test_quit_frame) run = 0;
         SDL_Delay(1);
     }
     SDL_Quit(); return 0;

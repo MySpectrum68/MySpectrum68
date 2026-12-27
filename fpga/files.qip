@@ -1,8 +1,8 @@
 set_global_assignment -name SYSTEMVERILOG_FILE MySpectrum68.sv
-set_global_assignment -name VERILOG_FILE video_68.v
+set_global_assignment -name VERILOG_FILE rtl/video_68.v
 
 set_global_assignment -name VERILOG_FILE rtl/ddram_68.v
-set_global_assignment -name VERILOG_FILE rtl/rom_68.v
+set_global_assignment -name VERILOG_FILE rtl/bootrom_ddr.v
 set_global_assignment -name VERILOG_FILE rtl/sysmem_68.v
 set_global_assignment -name VERILOG_FILE rtl/vram_68.v
 set_global_assignment -name VERILOG_FILE rtl/kbd_68.v

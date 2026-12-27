@@ -1,5 +1,5 @@
 ## Hi there 👋
-# MySpectrum68 / ALT-DOS 68
+# MySpectrum68 / ALT-DOS 68 — v0.15
 
 **[🇬🇧 English](#english) | [🇷🇺 Русский](#русский)**
 
@@ -7,121 +7,281 @@
 
 ## English
 
-### 🌌 A 16/32-bit ZX Spectrum from a Parallel Reality — Designed with MiSTer FPGA in Mind
+### A 16/32-bit Motorola 68000 retro workstation — desktop emulator and MiSTer FPGA project
 
-**MySpectrum68** is a computer from an alternate timeline — a 16/32-bit evolution of the **ZX Spectrum** powered by a **Motorola 68000** processor and running its own disk operating system, **ALT-DOS 68**.
+**MySpectrum68** is a computer from an alternate timeline: a 16/32-bit evolution
+of the ZX Spectrum built around a **Motorola 68000** CPU, running its own disk
+operating system **ALT-DOS 68**. The project has two implementations sharing the
+same memory map and I/O contract:
 
-The system is architected with clean memory-mapped I/O and fixed hardware registers specifically so it can be ported cleanly to **MiSTer FPGA** (and physical M68000 boards) alongside its desktop SDL2 emulator. It preserves everything iconic about the Spectrum — the **original ZX Spectrum ROM fonts**, **classic `BORDER` colors**, **multicolor tape-loading stripes**, **NMI Magic button**, and **Sinclair BASIC** — fused with 4 MB RAM, hardware sprites, DMA blitter, dual AY-3-8910 sound chips, and a native machine-code BASIC compiler.
+- a **desktop emulator** in C/SDL2 (Musashi 68000 core) — the reference
+  implementation of v0.15;
+- a **MiSTer FPGA core** for the Intel Cyclone V `5CSEBA6U23I7` (TG68K CPU).
 
-> 💡 **Development Note:** World-building, system architecture, feature ideas, and testing by human — all C/Assembly code generated using **AI-assisted development**.
+### ⚠️ Release status of v0.15
 
-### ✨ Key Features
+- **The desktop emulator is the working v0.15 implementation.** It builds from
+  `emu/` and boots the included 128 KB `rom/boot.rom`.
+- **No v0.15 bitstream is published.** The v0.15 FPGA RTL moves the boot ROM from
+  BRAM to DDR loaded from the SD card, and passes its standalone testbench,
+  Verilator lint and `iverilog` checks — but **Quartus has not been run** on the
+  changed design. Fitter, timing, M10K budget and real-board behaviour are
+  unverified.
+- `fpga/release/MySpectrum68.rbf` is the **legacy v0.10 bitstream**. It is kept
+  only for reference and must not be used as a v0.15 core.
 
-- **FPGA-Ready Architecture (MiSTer FPGA Target):**
-  - Strictly isolated memory-mapped I/O (`0xF00000–0xF0FFFF`), fixed `640×480` + `32 px` border video pipeline (`704×544` @ 60 Hz), and SD-card / tape abstraction ready for Verilog/SystemVerilog core implementation on **MiSTer FPGA**.
-  - Complete hardware register map documented in [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md).
-- **Parallel-Universe ZX Spectrum DNA:**
-  - Authentic **ZX Spectrum `8×8` ROM bitmap font** (expanded with full **CP866** Cyrillic), bold **`16×16` double-width Spectrum mode**, and crisp **`8×16` Terminus** font (switchable on the fly via BIOS/BASIC).
-  - Classic `BORDER` control and full-screen multicolor tape-loading border stripes.
-  - **NMI Magic Menu (`F11`):** Hardware-style non-maskable interrupt popup menu inspired by Beta Disk / Multiface interfaces.
-- **16/32-Bit Hardware & Audio:**
-  - **Motorola 68000** CPU (Musashi core), 24-bit address bus, 256 KB Boot ROM (`boot.rom`), 4 MB RAM.
-  - Hardware **DMA blitter** (fast fill & block copy) and **64 hardware sprites** (`16×16` / `32×32`) with hardware mouse cursor.
-  - **Dual AY-3-8910** PSG chips (6-channel stereo/mono sound) + classic Spectrum beeper.
-- **ALT-DOS 68 & Native M68000 BASIC Compiler:**
-  - **Extended Sinclair-style BASIC:** Interactive interpreter with high-res graphics (`PLOT`, `LINE`, `CIRCLE`), fixed-point math (`SIN`, `COS`), file I/O (`FOPEN`, `FPRINT`, `FCLOSE`), and a built-in **native M68000 compiler** (`COMPILE "APP.BIN"`).
-  - **OB-Navigator v2.0:** Two-panel Norton/Volkov Commander-style file manager (`A:` SD/Disk & `T:` Virtual Tape `.TAP`/`.T68`).
-- **Included Software Suite (`disk/`):**
-  - **Scribe-68 (`SCRIBE68.BIN`):** WYSIWYG word processor with styled bitmap fonts (Bold, Italic, Underline, H1/H2 headers, lists, math blocks) and direct export to **LaTeX (`.TEX`)**, **Word (`.RTF`)**, and **`.PDF`**.
-  - **CatEye-68 (`BROWSER.BIN`):** Lynx-style text web browser with HTTP/HTTPS support, encoding auto-detection (UTF-8 / CP1251 / KOI8-R), word-wrapping, and keyboard/mouse navigation.
-  - **AYTrack & Noty (`AYTRACK.BIN`, `NOTY.BIN`):** Chiptune tracker and sheet music editor for dual AY-3-8910.
-  - **Paint, Mesh, IRC & Games (`PAINT.BIN`, `MESH.BIN`, `IRC.BIN`, `MARIO.BIN`, `KOLOBOK.BIN`):** Graphics editor, 3D wireframe viewer, IRC client, and arcade games.
+### ✨ What's new in v0.15
 
-### 🎮 Emulator Hotkeys
+- **Boot ROM from SD into DDR** (`fpga/rtl/bootrom_ddr.v`): HPS streams
+  `boot.rom`, the CPU is held in reset until loading completes, and the ROM is
+  executed from DDR (indices 0 and 1 are both supported).
+- **23-bit DDR address path** — fixes aliasing of addresses above `0x4FFFFF`
+  (audit item H8). This also makes the `LOAD_BUF` range up to `0x5EFFFF` usable.
+- **ROM audit fixes** across Classic BASIC, the M68000 compiler, the file
+  system, sprite handling, OB-Navigator and network applications; see
+  [docs/ROM_AUDIT.md](docs/ROM_AUDIT.md).
+- **Chunk background layer** in the emulator (`0xF00B00`, sizes 16–256 px, world
+  scrolling, transparency) with a built-in **Chunk Demo** — see
+  [docs/CHUNKS.md](docs/CHUNKS.md). RTL implementation is still on the roadmap.
+- **Portable build and run scripts**: `emu/build.sh`, `emu/start.sh`,
+  `rom/build.sh`, `sdk/build_app.sh`. The emulator finds the checkout root from
+  its own executable path or `MYSPEC_ROOT`.
+- The ROM version string now reports **`v0.15`** (`v0.15 EMU/SD`, `v0.15 FPGA/SD`, …).
+- Documentation for v0.15: [HARDWARE_SPEC.md](HARDWARE_SPEC.md),
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+  [docs/CONSOLE_AUDIT.md](docs/CONSOLE_AUDIT.md),
+  [docs/ROM_AUDIT.md](docs/ROM_AUDIT.md), plus the BASIC manuals and the
+  Concept Manual in `docs/`.
+- The leaked API key file `disk/ai/AI.CFG` has been removed from git and is
+  ignored; use `disk/ai/AI.CFG.example` as a template.
 
-| Key / Shortcut | Action |
-| :--- | :--- |
-| **`Alt + Enter`** | Toggle Fullscreen (with border-matched sidebars & hotkey OSD) |
-| **`Alt + Shift`** / **`F1`** | Switch Keyboard Layout (`[EN]` / `[RU]` CP866) |
-| **`F11`** | Trigger NMI Magic Menu |
-| **`Ctrl + Backspace`** | Hardware Reset |
-| **`Ctrl + V`** | Paste text from host clipboard |
-| **`F8`** | Cycle window scale (`1×` / `2×` / `3×`) |
+### 🖥️ Desktop emulator
 
-### 🛠 Building & Running (Linux / WSL2)
+- Motorola 68000 (Musashi), 128 KB boot ROM, flat 5 MB guest RAM
+  (`0x100000..0x5FFFFF`), 300 KB chunky VRAM (640×480, 4 bpp) with a 256-colour
+  palette.
+- Hybrid graphics: chunky VRAM, hardware text-attribute overlay (8×16, 8×8,
+  16×16), 64 OAM sprites, `VIDEO_BASE`, PAGE 1, `wide_scroll` 1024×512,
+  `SCROLL_X`/`SCROLL_Y`, and the chunk background layer.
+- General DMA fill/copy, dual AY-3-8910 (TurboSound), 1-bit beeper.
+- Keyboard, mouse, two joysticks, PS/2-style input; VHD disk access via
+  `disk/boot.vhd`; network bridge (ping, TCP, DNS, HTTP), RTC, NVRAM and joystick
+  configuration.
+- Headless testing hooks: `MYSPEC_KEYS`, `MYSPEC_SHOTS`, `MYSPEC_QUIT_FRAME`.
 
-- **Prerequisites:** `gcc`, `libsdl2-dev`, `gcc-m68k-linux-gnu`, `binutils-m68k-linux-gnu`
-- **Build ROM & Launch Emulator:** `./dbg.sh`
-- **Build User Apps (SDK):** `cd sdk && ./build_app.sh scribe68.c SCRIBE68.BIN`
+### 🔌 FPGA core (source level)
 
-### 📄 Hardware Specification & MiSTer FPGA Porting
-See [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md) for the complete memory map, DMA/sprite registers, and I/O layout prepared for porting the core to **MiSTer FPGA** or physical M68000 hardware.
+- TG68K CPU, 128 KB system SRAM, 32 KB stack, 300 KB VRAM, DDR3 extended RAM,
+  VHD controller, OSD, MiSTer framework (`fpga/sys/`).
+- Boot ROM loader from SD to DDR (new in v0.15, not yet built into a bitstream).
+- The current RTL implements the beeper but **not** the AY chips, network bridge,
+  RTC/NVRAM or `CFG_JOY1/2`. OAM readback/`SPCOL`, `VIDEO_BASE`/PAGE 1,
+  `wide_scroll`, full DMA, the 8 192-word TEXT_RAM window, the frame counters at
+  `0x0C`/`0x28` and the chunk layer are also not implemented or differ from the
+  emulator. The complete table is in [HARDWARE_SPEC.md](HARDWARE_SPEC.md) and
+  [docs/CONSOLE_AUDIT.md](docs/CONSOLE_AUDIT.md).
+
+### 🧰 Built-in software
+
+- Classic Sinclair-style BASIC with graphics, sound, file I/O and a native
+  M68000 compiler (`COMPILE`), plus full-screen Modern BASIC.
+- **OB-Navigator v2.0** dual-panel file manager (`A:` disk, `T:` virtual tape).
+- **CatEye-68** text browser, **Meshtastic** client, **IRC**, **AI Assistant**.
+- **ArtStudio-68**, **Kolobok 68**, **Super Mario**, **Super Mario+**,
+  **Chunk Demo** (menu *Programs…*).
+- External applications in `disk/`: Scribe-68, AYTrack, Noty, Paint, Hello,
+  JoyTest and the AI bridge.
+
+### 🚀 Quick start
+
+Requirements for the emulator: a C compiler, SDL2 development files, `make` is not
+required, plus `python3` for the AI bridge.
+
+```bash
+# Debian/Ubuntu example
+sudo apt install build-essential libsdl2-dev
+./emu/build.sh
+./emu/start.sh
+```
+
+The emulator loads `rom/boot.rom` automatically. Put `disk/boot.vhd` (16 MB FAT16
+image, not stored in git) into `disk/` to enable the VHD disk. `disk/PROGRAMM/`
+is the directory listed as `A:` by OB-Navigator.
+
+Build the ROM and SDK applications (needs `gcc-m68k-linux-gnu` and
+`binutils-m68k-linux-gnu`):
+
+```bash
+./rom/build.sh                     # -> rom/boot.rom, exactly 131072 bytes
+./sdk/build_app.sh hello.c HELLO.BIN
+```
+
+AI bridge configuration:
+
+```bash
+cp disk/ai/AI.CFG.example disk/ai/AI.CFG
+# edit URL / MODEL / KEY
+```
+
+For the FPGA, open `fpga/MySpectrum68.qpf` with a Quartus Prime installation that
+supports Cyclone V, and place the current `boot.rom` in
+`games/MySpectrum68/boot.rom` on the MiSTer SD card (or load it through OSD
+`F1,ROM`). **You must build and validate the bitstream yourself in this release** —
+no ready-to-run v0.15 RBF is supplied. Without `boot.rom` the v0.15 core stays in
+reset.
+
+### 📚 Documentation
+
+- [HARDWARE_SPEC.md](HARDWARE_SPEC.md) — memory map, registers, emulator/FPGA
+  compatibility table.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — platform and software architecture.
+- [docs/CONSOLE_AUDIT.md](docs/CONSOLE_AUDIT.md) — FPGA/console audit, DDR ROM
+  loader details and open defects.
+- [docs/ROM_AUDIT.md](docs/ROM_AUDIT.md) — ROM audit and fixes.
+- [docs/CHUNKS.md](docs/CHUNKS.md) — chunk background layer.
+- [docs/BASIC_MANUAL_RU.md](docs/BASIC_MANUAL_RU.md),
+  [docs/BASIC_MANUAL_EN.md](docs/BASIC_MANUAL_EN.md) — BASIC manuals.
+- `docs/` also contains the Concept Manual and schematic/pinout PDFs.
 
 ---
 
 ## Русский
 
-### 🌌 16/32-битный ZX Spectrum из параллельной реальности — с прицелом на MiSTer FPGA
+### 16/32-битная рабочая станция на Motorola 68000 — эмулятор и проект ядра MiSTer FPGA
 
-**MySpectrum68** — компьютер из альтернативной истории: 16/32-битная эволюция легендарного **ZX Spectrum** на базе процессора **Motorola 68000** под управлением собственной дисковой операционной системы **ALT-DOS 68**.
+**MySpectrum68** — компьютер из параллельной вселенной: 16/32-битное развитие
+ZX Spectrum на процессоре **Motorola 68000** с собственной дисковой ОС
+**ALT-DOS 68**. Проект существует в двух реализациях с общей картой памяти и
+контрактом ввода-вывода:
 
-Архитектура системы изначально спроектирована с чёткой изоляцией портов ввода-вывода (`0xF00000`) и фиксированным видеоконвейером, чтобы прошивку (`boot.rom`) и весь софт можно было без переделок перенести на **MiSTer FPGA** (или физическую плату на M68000). В этой ветке реальности сохранено всё, за что любили Спектрум: **фирменные шрифты из ПЗУ ZX Spectrum**, **управление бордюром `BORDER`**, **полосы загрузки с кассеты на весь экран**, **магическая кнопка `NMI`** и **Sinclair BASIC** — в сочетании с 4 МБ ОЗУ, аппаратным блиттером, 64 спрайтами, двумя чипами AY-3-8910 и встроенным компилятором BASIC в машинный код.
+- **настольный эмулятор** на C/SDL2 (ядро Musashi 68000) — эталонная
+  реализация v0.15;
+- **ядро MiSTer FPGA** для Intel Cyclone V `5CSEBA6U23I7` (процессор TG68K).
 
-> 💡 **Примечание о разработке:** Концепция мира, архитектура системы, постановка задач и тестирование выполнены человеком — весь программный код на C и ассемблере сгенерирован с помощью **ИИ**.
+### ⚠️ Статус релиза v0.15
 
-### ✨ Основные возможности
+- **Рабочая реализация v0.15 — настольный эмулятор.** Он собирается из `emu/` и
+  загружает включённый `rom/boot.rom` (128 КБ).
+- **Битстрим v0.15 не опубликован.** RTL v0.15 переносит Boot ROM из BRAM в
+  DDR с загрузкой с SD-карты и проходит автономный тест загрузчика, Verilator
+  lint и проверки `iverilog`, но **Quartus для изменённого дизайна не
+  запускался**. Fitter, тайминги, бюджет M10K и поведение на плате не проверены.
+- `fpga/release/MySpectrum68.rbf` — **старый битстрим v0.10**. Он оставлен
+  только как справка, его нельзя использовать как ядро v0.15.
 
-- **Готовность к переносу на MiSTer FPGA:**
-  - Полностью изолированное адресное пространство ввода-вывода (`0xF00000–0xF0FFFF`), фиксированный видеорежим `640×480` + бордюр `32 px` (`704×544` @ 60 Гц) и абстракция SD-карты / кассеты, готовые для реализации ядра на Verilog/SystemVerilog под **MiSTer FPGA**.
-  - Подробная карта регистров и памяти задокументирована в [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md).
-- **ДНК ZX Spectrum из параллельной вселенной:**
-  - Оригинальный растровый шрифт **ZX Spectrum `8×8`** из ПЗУ (дополненный полной кириллицей **CP866**), крупный широкий режим **`16×16`** в духе Спектрума, а также чёткий **`8×16` Terminus** (переключаются на лету из BIOS и BASIC).
-  - Классическое управление цветом `BORDER` и фирменные полосы загрузки с кассеты на всю ширину экрана.
-  - **Магическое меню NMI (`F11`):** Аппаратное прерывание с вызовом системного меню из любой программы — в духе дисковых интерфейсов Beta Disk и Multiface.
-- **16/32-битное железо и звук:**
-  - Процессор **Motorola 68000** (ядро Musashi), 24-битная адресная шина, 256 КБ Boot ROM (`boot.rom`), 4 МБ ОЗУ.
-  - Аппаратный **DMA-блиттер** (быстрая заливка и копирование блоков) и **64 аппаратных спрайта** (`16×16` / `32×32`) с аппаратным курсором мыши.
-  - **Два звуковых чипа AY-3-8910** (6 каналов) и классический системный бипер.
-- **ОС ALT-DOS 68 и встроенный компилятор BASIC:**
-  - **Расширенный Sinclair BASIC:** Интерактивный интерпретатор с графикой высокого разрешения (`PLOT`, `LINE`, `CIRCLE`), математикой с фиксированной точкой (`SIN`, `COS`), файловым выводом (`FOPEN`, `FPRINT`, `FCLOSE`) и прямой компиляцией программ в машинный код `.BIN` (`COMPILE "APP.BIN"`).
-  - **OB-Navigator v2.0:** Двухпанельный файловый менеджер в стиле Norton/Volkov Commander (`A:` диск/SD и `T:` виртуальная кассета `.TAP`/`.T68`).
-- **Встроенный пакет программ (`disk/`):**
-  - **Scribe-68 (`SCRIBE68.BIN`):** WYSIWYG-текстовый процессор с начертаниями шрифтов (жирный, курсив, подчёркивание, заголовки H1/H2, списки, блоки формул) и прямым экспортом в **LaTeX (`.TEX`)**, **Word (`.RTF`)** и **`.PDF`**.
-  - **CatEye-68 (`BROWSER.BIN`):** Текстовый веб-браузер в стиле Lynx с поддержкой HTTP/HTTPS, автоопределением кодировок (UTF-8 / CP1251 / KOI8-R), переносом по словам и управлением с клавиатуры и мыши.
-  - **AYTrack и Noty (`AYTRACK.BIN`, `NOTY.BIN`):** Чиптюн-трекер и нотный редактор для двух чипов AY-3-8910.
-  - **Paint, Mesh, IRC и игры (`PAINT.BIN`, `MESH.BIN`, `IRC.BIN`, `MARIO.BIN`, `KOLOBOK.BIN`):** Графический редактор, 3D-просмотрщик моделей, IRC-клиент и аркадные игры.
+### ✨ Что нового в v0.15
 
-### 🎮 Горячие клавиши эмулятора
+- **Boot ROM с SD в DDR** (`fpga/rtl/bootrom_ddr.v`): HPS передаёт `boot.rom`,
+  CPU удерживается в сбросе до конца загрузки, ROM исполняется из DDR
+  (поддержаны индексы 0 и 1).
+- **23-битная адресация DDR** — исправлено заворачивание адресов выше
+  `0x4FFFFF` (дефект H8), стал доступен `LOAD_BUF` до `0x5EFFFF`.
+- **Исправления аудита ROM**: Classic BASIC, компилятор M68000, файловая
+  система, спрайты, OB-Navigator и сетевые приложения — см.
+  [docs/ROM_AUDIT.md](docs/ROM_AUDIT.md).
+- **Фоновый чанковый слой** в эмуляторе (`0xF00B00`, размеры 16–256 px, скролл
+  мира, прозрачность) и встроенная демонстрация **Chunk Demo** — см.
+  [docs/CHUNKS.md](docs/CHUNKS.md). Реализация в RTL — следующий этап.
+- **Переносимые скрипты сборки и запуска**: `emu/build.sh`, `emu/start.sh`,
+  `rom/build.sh`, `sdk/build_app.sh`. Эмулятор находит корень проекта по пути к
+  своему исполняемому файлу или через `MYSPEC_ROOT`.
+- ROM теперь показывает версию **`v0.15`** (`v0.15 EMU/SD`, `v0.15 FPGA/SD`, …).
+- Документация v0.15: [HARDWARE_SPEC.md](HARDWARE_SPEC.md),
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+  [docs/CONSOLE_AUDIT.md](docs/CONSOLE_AUDIT.md),
+  [docs/ROM_AUDIT.md](docs/ROM_AUDIT.md), руководства по BASIC и Concept Manual
+  в `docs/`.
+- Файл с утёкшим API-ключом `disk/ai/AI.CFG` удалён из git и добавлен в
+  `.gitignore`; используйте `disk/ai/AI.CFG.example` как шаблон.
 
-| Клавиша / Комбинация | Действие |
-| :--- | :--- |
-| **`Alt + Enter`** | Полноэкранный режим (с боковыми панелями в цвет бордюра и подсказками) |
-| **`Alt + Shift`** / **`F1`** | Переключение раскладки клавиатуры (`[EN]` / `[RU]` CP866) |
-| **`F11`** | Вызов магического меню NMI |
-| **`Ctrl + Backspace`** | Аппаратный сброс (Reset) |
-| **`Ctrl + V`** | Вставка текста из буфера обмена |
-| **`F8`** | Переключение масштаба окна (`1×` / `2×` / `3×`) |
+### 🖥️ Настольный эмулятор
 
-### 🛠 Сборка и запуск (Linux / WSL2)
+- Motorola 68000 (Musashi), 128 КБ Boot ROM, плоская гостевая память 5 МБ
+  (`0x100000..0x5FFFFF`), 300 КБ chunky VRAM (640×480, 4 бит/пиксель) и палитра
+  на 256 цветов.
+- Гибридная графика: chunky VRAM, аппаратный текстово-атрибутный слой (8×16,
+  8×8, 16×16), 64 OAM-спрайта, `VIDEO_BASE`, PAGE 1, `wide_scroll` 1024×512,
+  `SCROLL_X`/`SCROLL_Y`, чанковый фоновый слой.
+- DMA fill/copy, два чипа AY-3-8910 (TurboSound), 1-битный бипер.
+- Клавиатура, мышь, два джойстика; VHD-доступ через `disk/boot.vhd`; сетевой
+  мост (ping, TCP, DNS, HTTP), RTC, NVRAM и настройка джойстиков.
+- Отладочные переменные для headless-тестов: `MYSPEC_KEYS`, `MYSPEC_SHOTS`,
+  `MYSPEC_QUIT_FRAME`.
 
-- **Зависимости:** `gcc`, `libsdl2-dev`, `gcc-m68k-linux-gnu`, `binutils-m68k-linux-gnu`
-- **Сборка ПЗУ и запуск эмулятора:** `./dbg.sh`
-- **Сборка программ из SDK:** `cd sdk && ./build_app.sh scribe68.c SCRIBE68.BIN`
+### 🔌 Ядро FPGA (уровень исходников)
 
-### 📄 Аппаратная спецификация и перенос на MiSTer FPGA
-Полная карта памяти, DMA/спрайтов и регистров ввода-вывода для переноса ядра на **MiSTer FPGA** или физическую плату на базе M68000 описана в файле [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md).
+- CPU TG68K, 128 КБ SRAM, 32 КБ стек, 300 КБ VRAM, DDR3, VHD-контроллер, OSD,
+  фреймворк MiSTer (`fpga/sys/`).
+- Загрузчик Boot ROM с SD в DDR (новое в v0.15, в битстрим пока не собран).
+- Текущий RTL реализует бипер, но **не** реализует AY-чипы, сетевой мост,
+  RTC/NVRAM и `CFG_JOY1/2`. Также отсутствуют или расходятся с эмулятором:
+  чтение OAM/`SPCOL`, `VIDEO_BASE`/PAGE 1, `wide_scroll`, полный DMA, окно
+  TEXT_RAM на 8 192 слова, счётчики кадров `0x0C`/`0x28` и чанковый слой.
+  Полная таблица — в [HARDWARE_SPEC.md](HARDWARE_SPEC.md) и
+  [docs/CONSOLE_AUDIT.md](docs/CONSOLE_AUDIT.md).
 
-<!--
-**MySpectrum68/MySpectrum68** is a ✨ _special_ ✨ repository because its `README.md` (this file) appears on your GitHub profile.
+### 🧰 Встроенное ПО
 
-Here are some ideas to get you started:
+- Classic BASIC в стиле Sinclair с графикой, звуком, файловыми операциями и
+  нативным компилятором M68000 (`COMPILE`), а также полноэкранный Modern BASIC.
+- **OB-Navigator v2.0** — двухпанельный файловый менеджер (`A:` диск,
+  `T:` виртуальная кассета).
+- **CatEye-68** (текстовый браузер), **Meshtastic**, **IRC**, **AI Assistant**.
+- **ArtStudio-68**, **Kolobok 68**, **Super Mario**, **Super Mario+**,
+  **Chunk Demo** (меню *Programs…*).
+- Внешние программы в `disk/`: Scribe-68, AYTrack, Noty, Paint, Hello, JoyTest,
+  AI-мост.
 
-- 🔭 I’m currently working on ...
-- 🌱 I’m currently learning ...
-- 👯 I’m looking to collaborate on ...
-- 🤔 I’m looking for help with ...
-- 💬 Ask me about ...
-- 📫 How to reach me: ...
-- 😄 Pronouns: ...
-- ⚡ Fun fact: ...
--->
+### 🚀 Быстрый старт
+
+Для эмулятора нужны компилятор C и заголовки SDL2 (плюс `python3` для
+AI-моста):
+
+```bash
+# пример для Debian/Ubuntu
+sudo apt install build-essential libsdl2-dev
+./emu/build.sh
+./emu/start.sh
+```
+
+Эмулятор сам загружает `rom/boot.rom`. Чтобы работал VHD-диск, положите
+`disk/boot.vhd` (16 МБ FAT16, в git не хранится) в `disk/`. Каталог
+`disk/PROGRAMM/` — это папка, которую OB-Navigator показывает как `A:`.
+
+Сборка ROM и программ SDK (нужны `gcc-m68k-linux-gnu` и
+`binutils-m68k-linux-gnu`):
+
+```bash
+./rom/build.sh                     # -> rom/boot.rom, ровно 131072 байта
+./sdk/build_app.sh hello.c HELLO.BIN
+```
+
+Настройка AI-моста:
+
+```bash
+cp disk/ai/AI.CFG.example disk/ai/AI.CFG
+# прописать URL / MODEL / KEY
+```
+
+Для FPGA откройте `fpga/MySpectrum68.qpf` в Quartus Prime с поддержкой
+Cyclone V и положите актуальный `boot.rom` на SD-карту MiSTer в
+`games/MySpectrum68/boot.rom` (либо загрузите через OSD `F1,ROM`).
+**В этом релизе битстрим нужно собрать и проверить самостоятельно** — готового
+RBF v0.15 нет. Без `boot.rom` ядро v0.15 останется в сбросе.
+
+### 📚 Документация
+
+- [HARDWARE_SPEC.md](HARDWARE_SPEC.md) — карта памяти, регистры, таблица
+  совместимости эмулятора и FPGA.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура платформы и ПО.
+- [docs/CONSOLE_AUDIT.md](docs/CONSOLE_AUDIT.md) — аудит FPGA, детали загрузчика
+  ROM из DDR и открытые дефекты.
+- [docs/ROM_AUDIT.md](docs/ROM_AUDIT.md) — аудит и исправления ROM.
+- [docs/CHUNKS.md](docs/CHUNKS.md) — чанковый фоновый слой.
+- [docs/BASIC_MANUAL_RU.md](docs/BASIC_MANUAL_RU.md),
+  [docs/BASIC_MANUAL_EN.md](docs/BASIC_MANUAL_EN.md) — руководства по BASIC.
+- В `docs/` также лежат Concept Manual и PDF со схемами и распиновкой.
+
+---
+
+MySpectrum68 / ALT-DOS 68 — (C) 2026 Kondrashkin Research Ltd.

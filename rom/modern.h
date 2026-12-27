@@ -13,7 +13,7 @@ void mod_ensure_lines(void) {
         prog[0].text[0] = 0;
         prog_cnt = 1;
     }
-    for (int i = 0; i < prog_cnt; i++) prog[i].num = i + 1;
+    for (int i = 0; i < prog_cnt; i++) { const char *s = prog[i].text; while (*s == ' ') s++; if (*s >= '0' && *s <= '9') { uint16_t n = 0; while (*s >= '0' && *s <= '9') { n = n * 10 + (*s - '0'); s++; } prog[i].num = n; } else prog[i].num = i + 1; }
 }
 
 void mod_draw_status(void) {
@@ -58,7 +58,7 @@ void mod_draw_from(int start_line) {
 }
 
 void mod_draw_all(void) {
-    mod_ensure_lines();
+    fmode = 1; TEXT_MODE = 1; for (int i = 0; i < 2400; i++) TEXT_RAM[i] = 0x1F20; mod_ensure_lines();
     if (mod_line >= prog_cnt) mod_line = prog_cnt - 1;
     if (mod_line < 0) mod_line = 0;
     int L = slen(prog[mod_line].text);
@@ -134,7 +134,7 @@ void mod_file_dialog(const char *title, int mode) {
 }
 
 void run_modern_basic(void) {
-    fmode = 1; TEXT_MODE = 1;
+    fmode = 1; TEXT_MODE = 1; for (int i = 0; i < 2400; i++) TEXT_RAM[i] = 0x1F20;
     uint8_t old_b = BORDER_COLOR;
     BORDER_COLOR = 1;
     mod_draw_all();
@@ -176,7 +176,7 @@ void run_modern_basic(void) {
             mod_line++; mod_col = 0;
             if (mod_line >= mod_top + 27) { mod_top = mod_line - 26; mod_draw_all(); } else mod_draw_from(mod_line - 1);
         }
-        else if (k == 8) {
+        else if (k == 127 && mod_col < L) { for (int i = mod_col; i < L; i++) txt[i] = txt[i + 1]; mod_draw_row(mod_line - mod_top); mod_draw_status(); } else if (k == 8) {
             if (mod_col > 0) {
                 for (int i = mod_col - 1; i < L; i++) txt[i] = txt[i + 1];
                 mod_col--; mod_draw_row(mod_line - mod_top); mod_draw_status();
@@ -188,7 +188,7 @@ void run_modern_basic(void) {
                 mod_draw_all();
             }
         }
-        else if (k >= 32 && k < 127 && L < 74) {
+        else if (k >= 32 && k != 127 && L < 74) {
             for (int i = L; i >= mod_col; i--) txt[i + 1] = txt[i];
             txt[mod_col++] = (char)k;
             mod_draw_row(mod_line - mod_top); mod_draw_status();

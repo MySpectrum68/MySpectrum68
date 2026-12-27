@@ -1,0 +1,31 @@
+# build artifacts
+*.o
+*.elf
+*.so
+*.a
+*.bin.tmp
+*.log
+
+# emulator binaries and local helpers
+emu/myspectrum32
+emu/myspectrum32_*
+emu/winpad.exe
+emu/paddiag.exe
+disk/CACHE/
+exchange/
+
+# private configuration and local disk image
+disk/ai/AI.CFG
+disk/boot.vhd
+
+# Quartus output (sources are tracked, generated files are not)
+fpga/output_files/
+fpga/db/
+fpga/qdb/
+fpga/incremental_db/
+fpga/rtl/*.bak*
+
+# misc
+debug.log
+tmp/
+*.swp

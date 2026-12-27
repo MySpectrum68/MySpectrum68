@@ -6,18 +6,15 @@
 #include "data.h"
 #include "mouse.h"
 
-#define NET_HOST_PTR (*(volatile uint32_t *)0xF00920)
-#define NET_PORT     (*(volatile uint16_t *)0xF00924)
-#define NET_LEN      (*(volatile uint32_t *)0xF0092A)
-#define NET_STATUS   (*(volatile uint8_t  *)0xF0092E)
-#define NET_CMD      (*(volatile uint8_t  *)0xF0092F)
 
 typedef struct {
     char text[78];
     uint8_t link_id[78]; // 0 = обычный текст, 1..250 = номер гиперссылки
 } WebRow;
 
-static WebRow *web_rows = (WebRow *)0x180000; // До 1200 строк в RAM
+#define WEB_ROWS_MAX 1188
+/* 1188 * 156 = 185328 bytes: 0x2A0000..0x2CD3EF, below IRC at 0x2E0000. */
+static WebRow *web_rows = (WebRow *)0x2A0000; // До 1200 строк в RAM
 static int web_row_cnt = 0;
 static int web_link_cnt = 0;
 
@@ -32,7 +29,7 @@ static void web_layout_document(const char *src) {
     uint8_t cur_link = 0;
     for (int c = 0; c < 78; c++) { web_rows[0].text[c] = 0; web_rows[0].link_id[c] = 0; }
 
-    for (int i = 0; src[i] && web_row_cnt < 1188; i++) {
+    for (int i = 0; src[i] && web_row_cnt < WEB_ROWS_MAX; i++) {
         uint8_t ch = (uint8_t)src[i];
         if (ch == 0x01 && src[i + 1]) {
             cur_link = (uint8_t)src[++i];
@@ -43,10 +40,11 @@ static void web_layout_document(const char *src) {
             continue;
         }
         if (ch == '\n') {
-            if (col == 0 && web_row_cnt > 0 && web_rows[web_row_cnt - 1].text[0] == 0) continue; // без двойных пустых строк
+            if (col == 0 && web_row_cnt > 0 && web_rows[web_row_cnt - 1].text[0] == 0) continue;
             web_rows[web_row_cnt].text[col] = 0;
             web_row_cnt++;
             col = 0;
+            if (web_row_cnt >= WEB_ROWS_MAX) break;
             for (int c = 0; c < 78; c++) { web_rows[web_row_cnt].text[c] = 0; web_rows[web_row_cnt].link_id[c] = 0; }
             continue;
         }
@@ -54,14 +52,17 @@ static void web_layout_document(const char *src) {
             web_rows[web_row_cnt].text[col] = 0;
             web_row_cnt++;
             col = 0;
+            if (web_row_cnt >= WEB_ROWS_MAX) break;
             for (int c = 0; c < 78; c++) { web_rows[web_row_cnt].text[c] = 0; web_rows[web_row_cnt].link_id[c] = 0; }
         }
         web_rows[web_row_cnt].text[col] = (char)ch;
         web_rows[web_row_cnt].link_id[col] = cur_link;
         col++;
     }
-    web_rows[web_row_cnt].text[col] = 0;
-    web_row_cnt++;
+    if (web_row_cnt < WEB_ROWS_MAX) {
+        web_rows[web_row_cnt].text[col] = 0;
+        web_row_cnt++;
+    }
 }
 
 static int web_edit_url(char *url_buf) {
@@ -104,9 +105,10 @@ static void sync_visible_link(int top_row, int *sel_link, int force_first) {
 }
 
 void run_browser(const char *start_url) {
+    uint16_t saved_tmode = TEXT_MODE;
+    int saved_fmode = fmode, saved_ink = ink, saved_paper = paper;
+    uint8_t saved_border = BORDER_COLOR;
     TEXT_MODE = 1; fmode = 1; ink = 15; paper = 1; cls();
-    int saved_fmode = fmode;
-    fmode = 1; // 80x30
     mouse_show(1);
 
     char cur_url[128];
@@ -148,7 +150,7 @@ void run_browser(const char *start_url) {
             NET_HOST_PTR = 0x1A0000;
             NET_PORT     = enc_mode;
             NET_CMD      = 8;
-            for (volatile uint32_t w = 0; w < 500000UL && NET_CMD == 8; w++) {}
+            for (volatile uint32_t w = 0; w < 3000000UL && NET_CMD == 8; w++) {}
 
             if (NET_STATUS == 1) {
                 web_link_cnt = (int)NET_PORT;
@@ -161,6 +163,9 @@ void run_browser(const char *start_url) {
                 scat(status_bar, " | [E] Enc:", 80); scat(status_bar, enc_names[enc_mode], 80); scat(status_bar, " [G] URL [Tab/Click] Go [B] Back", 80);
             } else {
                 web_row_cnt = 2;
+                web_link_cnt = 0;
+                sel_link = 0;
+                top_row = 0;
                 scpy(web_rows[0].text, "Error: Could not load URL!", 78);
                 scpy(web_rows[1].text, cur_url, 78);
                 for (int c = 0; c < 78; c++) { web_rows[0].link_id[c] = 0; web_rows[1].link_id[c] = 0; }
@@ -261,7 +266,9 @@ void run_browser(const char *start_url) {
         if (!k) continue;
 
         if (k == 27) {
-            fmode = saved_fmode;
+            TEXT_MODE = saved_tmode;
+            fmode = saved_fmode; ink = saved_ink; paper = saved_paper;
+            BORDER_COLOR = saved_border;
             return;
         } else if (k == 'e' || k == 'E' || k == 0x93 || k == 0xE3) { enc_mode = (enc_mode + 1) & 3; need_load = 1; }
         else if (k == 'g' || k == 'G' || k == 0x8F || k == 0xAF) {

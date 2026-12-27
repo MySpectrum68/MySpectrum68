@@ -6,13 +6,6 @@
 #include "data.h"
 #include "bios.h"
 
-#define NET_HOST_PTR (*(volatile uint32_t *)0xF00920)
-#define NET_PORT     (*(volatile uint16_t *)0xF00924)
-#define NET_BUF_PTR  (*(volatile uint32_t *)0xF00926)
-#define NET_LEN      (*(volatile uint32_t *)0xF0092A)
-#define NET_STATUS   (*(volatile uint8_t  *)0xF0092E)
-#define NET_CMD      (*(volatile uint8_t  *)0xF0092F)
-
 static uint8_t mesh_rx_stream[8192];
 static int mesh_rx_len = 0;
 static uint32_t mesh_pkt_id = 0x10203040UL;
@@ -125,7 +118,7 @@ static int mesh_send_text(const char *msg) {
 static uint32_t pb_read_varint(const uint8_t *b, int len, int *pos) {
     uint32_t res = 0;
     int shift = 0;
-    while (*pos < len && shift < 32) {
+    while (*pos >= 0 && *pos < len && shift < 32) {
         uint8_t byte = b[(*pos)++];
         res |= ((uint32_t)(byte & 0x7F)) << shift;
         if (!(byte & 0x80)) break;
@@ -134,11 +127,22 @@ static uint32_t pb_read_varint(const uint8_t *b, int len, int *pos) {
     return res;
 }
 
+/* Read a length-delimited field size and clamp it to the bytes left in the
+ * enclosing buffer.  This also protects pos from signed overflow when a
+ * malformed varint encodes a value above INT_MAX. */
+static int pb_read_len(const uint8_t *b, int len, int *pos) {
+    uint32_t l = pb_read_varint(b, len, pos);
+    if (*pos < 0) { *pos = len; return 0; }
+    if (*pos >= len) return 0;
+    uint32_t rem = (uint32_t)(len - *pos);
+    return (int)((l > rem) ? rem : l);
+}
+
 static void pb_skip_field(const uint8_t *b, int len, int *pos, int wire) {
     if (wire == 0) pb_read_varint(b, len, pos);
-    else if (wire == 1) *pos += 8;
-    else if (wire == 2) { uint32_t l = pb_read_varint(b, len, pos); *pos += (int)l; }
-    else if (wire == 5) *pos += 4;
+    else if (wire == 1) *pos = (*pos > len - 8) ? len : (*pos + 8);
+    else if (wire == 2) *pos += pb_read_len(b, len, pos);
+    else if (wire == 5) *pos = (*pos > len - 4) ? len : (*pos + 4);
 }
 
 typedef struct {
@@ -154,12 +158,12 @@ static void mesh_parse_from_radio(const uint8_t *buf, int len, MeshRxInfo *info)
     int pos = 0;
     info->type = 0; info->from_id = 0; info->to_id = 0;
     info->portnum = 0; info->channel = 0; info->text[0] = 0;
-    while (pos < len) {
+    while (pos >= 0 && pos < len) {
         uint32_t tag = pb_read_varint(buf, len, &pos);
         int field = tag >> 3, wire = tag & 7;
         if (field == 2 && wire == 2) {
             info->type = 2;
-            int plen = (int)pb_read_varint(buf, len, &pos);
+            int plen = pb_read_len(buf, len, &pos);
             int pend = pos + plen; if (pend > len) pend = len;
             while (pos < pend) {
                 uint32_t mtag = pb_read_varint(buf, pend, &pos);
@@ -172,14 +176,14 @@ static void mesh_parse_from_radio(const uint8_t *buf, int len, MeshRxInfo *info)
                     pos += 4;
                 } else if (mf == 9 && mw == 0) info->channel = (uint8_t)pb_read_varint(buf, pend, &pos);
                 else if (mf == 4 && mw == 2) {
-                    int dlen = (int)pb_read_varint(buf, pend, &pos);
+                    int dlen = pb_read_len(buf, pend, &pos);
                     int dend = pos + dlen; if (dend > pend) dend = pend;
                     while (pos < dend) {
                         uint32_t dtag = pb_read_varint(buf, dend, &pos);
                         int df = dtag >> 3, dw = dtag & 7;
                         if (df == 1 && dw == 0) info->portnum = pb_read_varint(buf, dend, &pos);
                         else if (df == 2 && dw == 2) {
-                            int tlen = (int)pb_read_varint(buf, dend, &pos);
+                            int tlen = pb_read_len(buf, dend, &pos);
                             if (info->portnum == 1 && tlen > 0 && pos + tlen <= dend) {
                                 utf8_to_cp866(&buf[pos], tlen, info->text, 64);
                             } else if (info->portnum == 5 && tlen >= 2 && pos + tlen <= dend) {
@@ -202,7 +206,7 @@ static void mesh_parse_from_radio(const uint8_t *buf, int len, MeshRxInfo *info)
             pos = pend;
         } else if (field == 3 && wire == 2) {
             info->type = 3;
-            int mlen = (int)pb_read_varint(buf, len, &pos);
+            int mlen = pb_read_len(buf, len, &pos);
             int mend = pos + mlen; if (mend > len) mend = len;
             while (pos < mend) {
                 uint32_t mtag = pb_read_varint(buf, mend, &pos);
@@ -213,20 +217,20 @@ static void mesh_parse_from_radio(const uint8_t *buf, int len, MeshRxInfo *info)
             pos = mend;
         } else if (field == 4 && wire == 2) {
             info->type = 4;
-            int nlen = (int)pb_read_varint(buf, len, &pos);
+            int nlen = pb_read_len(buf, len, &pos);
             int nend = pos + nlen; if (nend > len) nend = len;
             while (pos < nend) {
                 uint32_t ntag = pb_read_varint(buf, nend, &pos);
                 int nf = ntag >> 3, nw = ntag & 7;
                 if (nf == 1 && nw == 0) info->from_id = pb_read_varint(buf, nend, &pos);
                 else if (nf == 2 && nw == 2) {
-                    int ulen = (int)pb_read_varint(buf, nend, &pos);
+                    int ulen = pb_read_len(buf, nend, &pos);
                     int uend = pos + ulen; if (uend > nend) uend = nend;
                     while (pos < uend) {
                         uint32_t utag = pb_read_varint(buf, uend, &pos);
                         int uf = utag >> 3, uw = utag & 7;
                         if (uf == 2 && uw == 2) {
-                            int sl = (int)pb_read_varint(buf, uend, &pos);
+                            int sl = pb_read_len(buf, uend, &pos);
                             if (sl > 0 && pos + sl <= uend) utf8_to_cp866(&buf[pos], sl, info->text, 64);
                             pos += sl;
                         } else pb_skip_field(buf, uend, &pos, uw);
@@ -237,20 +241,20 @@ static void mesh_parse_from_radio(const uint8_t *buf, int len, MeshRxInfo *info)
             pos = nend;
         } else if (field == 10 && wire == 2) {
             info->type = 10;
-            int clen = (int)pb_read_varint(buf, len, &pos);
+            int clen = pb_read_len(buf, len, &pos);
             int cend = pos + clen; if (cend > len) cend = len;
             while (pos < cend) {
                 uint32_t ctag = pb_read_varint(buf, cend, &pos);
                 int cf = ctag >> 3, cw = ctag & 7;
                 if (cf == 1 && cw == 0) info->channel = (uint8_t)pb_read_varint(buf, cend, &pos);
                 else if (cf == 2 && cw == 2) {
-                    int slen_c = (int)pb_read_varint(buf, cend, &pos);
+                    int slen_c = pb_read_len(buf, cend, &pos);
                     int send_c = pos + slen_c; if (send_c > cend) send_c = cend;
                     while (pos < send_c) {
                         uint32_t stag = pb_read_varint(buf, send_c, &pos);
                         int sf = stag >> 3, sw = stag & 7;
                         if (sf == 3 && sw == 2) {
-                            int nl = (int)pb_read_varint(buf, send_c, &pos);
+                            int nl = pb_read_len(buf, send_c, &pos);
                             if (nl > 0 && pos + nl <= send_c) utf8_to_cp866(&buf[pos], nl, info->text, 64);
                             pos += nl;
                         } else pb_skip_field(buf, send_c, &pos, sw);
@@ -264,7 +268,7 @@ static void mesh_parse_from_radio(const uint8_t *buf, int len, MeshRxInfo *info)
             pb_read_varint(buf, len, &pos);
         } else if (field == 11 && wire == 2) {
             info->type = 11;
-            int qlen = (int)pb_read_varint(buf, len, &pos);
+            int qlen = pb_read_len(buf, len, &pos);
             pos += qlen;
         } else pb_skip_field(buf, len, &pos, wire);
     }
@@ -302,9 +306,10 @@ static void mesh_add_line(char chat_lines[][76], int *chat_cnt, const char *s) {
 }
 
 void run_meshtastic(void) {
+    uint16_t saved_tmode = TEXT_MODE;
+    int saved_fmode = fmode, saved_ink = ink, saved_paper = paper;
+    uint8_t saved_border = BORDER_COLOR;
     TEXT_MODE = 1; fmode = 1; ink = 15; paper = 0; cls();
-    int saved_fmode = fmode;
-    fmode = 1;
     int connected = 0;
     char status_msg[32] = "OFFLINE";
     char chat_lines[18][76];
@@ -477,8 +482,10 @@ void run_meshtastic(void) {
         if (!k) continue;
 
         if (k == 27) {
-            if (connected) { NET_CMD = 5; for (volatile uint32_t w = 0; w < 200000UL && NET_CMD == 5; w++) {} }
-            fmode = saved_fmode;
+            if (connected) { net_exec(5); }
+            TEXT_MODE = saved_tmode;
+            fmode = saved_fmode; ink = saved_ink; paper = saved_paper;
+            BORDER_COLOR = saved_border;
             return;
         } else if (in_len == 0 && (k == 'h' || k == 'H')) {
             mesh_show_hdr = !mesh_show_hdr;

@@ -86,12 +86,12 @@ static inline void dos_mouse_update(void) {
     s[0] = DOS_MOUSE_X; s[1] = DOS_MOUSE_Y;
 }
 static inline void dos_vsync(void) { dos_mouse_update(); uint32_t t = DOS_FRAME_TICK; while (DOS_FRAME_TICK == t) {} }
-static inline void dos_cls(uint8_t c) { DMA_DST = 0x120000; DMA_LEN = 640 * 480; DMA_VAL = c; DMA_CMD = 1; }
+static inline void dos_cls(uint8_t c) { DMA_DST = 0x120000; DMA_LEN = 640 * 480; DMA_VAL = c; DMA_CMD = 1; while (DMA_CMD & 1) {} }
 static inline void dos_pixel(int x, int y, uint8_t c) { if ((uint32_t)x < 640 && (uint32_t)y < 480) DOS_VRAM[y * 640 + x] = c; }
 static inline void dos_fill_rect(int x, int y, int w, int h, uint8_t c) {
     if (x < 0) { w += x; x = 0; } if (y < 0) { h += y; y = 0; }
     if (x + w > 640) w = 640 - x; if (y + h > 480) h = 480 - y;
-    for (int r = 0; r < h && w > 0; r++) { DMA_DST = 0x120000 + (uint32_t)(y + r) * 640 + (uint32_t)x; DMA_LEN = (uint32_t)w; DMA_VAL = c; DMA_CMD = 1; }
+    for (int r = 0; r < h && w > 0; r++) { DMA_DST = 0x120000 + (uint32_t)(y + r) * 640 + (uint32_t)x; DMA_LEN = (uint32_t)w; DMA_VAL = c; DMA_CMD = 1; while (DMA_CMD & 1) {} }
 }
 static inline void dos_rect(int x, int y, int w, int h, uint8_t c) { dos_fill_rect(x, y, w, 1, c); dos_fill_rect(x, y + h - 1, w, 1, c); dos_fill_rect(x, y, 1, h, c); dos_fill_rect(x + w - 1, y, 1, h, c); }
 static inline void dos_spr_set(int slot, int x, int y, uint8_t pat, uint8_t attr) { uint32_t b = SPR_OAM_BASE + (uint32_t)(slot & 63) * 8; *(volatile int16_t *)b = (int16_t)x; *(volatile int16_t *)(b + 2) = (int16_t)y; *(volatile uint8_t *)(b + 4) = pat; *(volatile uint8_t *)(b + 5) = attr; }

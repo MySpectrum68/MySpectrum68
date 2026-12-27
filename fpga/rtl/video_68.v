@@ -6,12 +6,14 @@ module video_68 (
     input  wire        cursor_en,
     input  wire [3:0]  spr_pixel,
     input  wire        spr_active,
+    input  wire        spr_prio,
     output wire [9:0]  hcnt_out,
     output wire [9:0]  vcnt_out,
     input  wire        reset,
     input  wire [7:0]  border_col,
     input  wire [9:0]  scroll_x,
     input  wire [8:0]  scroll_y,
+    input  wire        wide_scroll,
     input  wire [2:0]  text_mode,
     input  wire        txt_we,
     input  wire [11:0] txt_addr,
@@ -87,10 +89,11 @@ module video_68 (
     wire [8:0] sy_full = (vcnt < 10'd480) ? vcnt[8:0] : 9'd0;
     wire [9:0] sx_full = (hcnt >= 10'd2 && hcnt < 10'd642) ? (hcnt - 10'd2) : 10'd0;
     wire [10:0] sx_sum = {1'b0, sx_full} + {1'b0, scroll_x};
-    wire [9:0]  sx_scr = (sx_sum >= 11'd640) ? (sx_sum - 11'd640) : sx_sum[9:0];
+    wire [9:0]  sx_scr = wide_scroll ? sx_sum[9:0] : ((sx_sum >= 11'd640) ? (sx_sum - 11'd640) : sx_sum[9:0]);
     wire [9:0]  sy_sum = {1'b0, sy_full} + {1'b0, scroll_y};
-    wire [8:0]  sy_scr = (sy_sum >= 10'd480) ? (sy_sum - 10'd480) : sy_sum[8:0];
-    assign vid_addr = ({10'd0, sy_scr} * 19'd640) + {9'd0, sx_scr};
+    wire [8:0]  sy_scr = wide_scroll ? sy_sum[8:0] : ((sy_sum >= 10'd480) ? (sy_sum - 10'd480) : sy_sum[8:0]);
+    wire [18:0] sy_mul_640 = {1'b0, sy_scr, 9'd0} + {3'd0, sy_scr, 7'd0};
+    assign vid_addr = wide_scroll ? {sy_scr[8:0], sx_scr[9:0]} : (sy_mul_640 + {9'd0, sx_scr});
 
     wire [1:0] t_sz      = text_mode[1:0];
     wire       t_transp  = text_mode[2];
@@ -175,7 +178,9 @@ module video_68 (
         end
     end
 
-    wire [7:0] base_pix = spr_active ? {4'd0, spr_pixel} : vid_dout;
+    wire bg_opaque = (vid_dout[3:0] != 4'd0);
+    wire show_spr  = spr_active && (!spr_prio || !bg_opaque);
+    wire [7:0] base_pix = show_spr ? {4'd0, spr_pixel} : vid_dout;
     wire [7:0] pix_idx  = in_dbg ? dbg_col : (txt_has_pix ? txt_out_idx : base_pix);
 
     wire [9:0] cur_dx = sx_full - cursor_x;
@@ -202,16 +207,18 @@ module video_68 (
     end
     wire [7:0] final_idx = (cur_px == 2'd1) ? 8'd0 : (cur_px == 2'd2) ? 8'd15 : pix_idx;
 
-    reg de_d1;
+    reg de_d1, hsync_d1, vsync_d1;
     always @(posedge clk_sys) if (clk_pix) begin
-        hsync <= ~((hcnt >= H_ACTIVE + H_FP) && (hcnt < H_ACTIVE + H_FP + H_SYNC));
-        vsync <= ~((vcnt >= V_ACTIVE + V_FP) && (vcnt < V_ACTIVE + V_FP + V_SYNC));
-        de_d1 <= (hcnt < H_ACTIVE) && (vcnt < V_ACTIVE);
-        de    <= de_d1;
+        hsync_d1 <= ~((hcnt >= H_ACTIVE + H_FP + 10'd2) && (hcnt < H_ACTIVE + H_FP + H_SYNC + 10'd2));
+        vsync_d1 <= ~((vcnt >= V_ACTIVE + V_FP) && (vcnt < V_ACTIVE + V_FP + V_SYNC));
+        hsync    <= hsync_d1;
+        vsync    <= vsync_d1;
+        de_d1    <= (hcnt >= 10'd2 && hcnt < H_ACTIVE + 10'd2) && (vcnt < V_ACTIVE);
+        de       <= de_d1;
         if (de_d1) begin
             if (glyph_on && !in_dbg) begin r <= (char_col >= 5'd16) ? 8'hFF : 8'h00; g <= 8'h00; b <= 8'h00; end
             else begin r <= pal_ram[final_idx][23:16]; g <= pal_ram[final_idx][15:8]; b <= pal_ram[final_idx][7:0]; end
-        end else begin r <= 8'h00; g <= 8'h00; b <= 8'h00; end
+        end else begin r <= pal_ram[border_col][23:16]; g <= pal_ram[border_col][15:8]; b <= pal_ram[border_col][7:0]; end
     end
     assign hcnt_out = hcnt;
     assign vcnt_out = vcnt;

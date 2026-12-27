@@ -6,13 +6,6 @@
 #include "data.h"
 #include "mouse.h"
 
-#ifndef DISK_DEV
-#define DISK_DEV      (*(volatile uint8_t  *)0xF0091D)
-#define TAPE_NAME_PTR (*(volatile uint32_t *)0xF00910)
-#define TAPE_BUF_PTR  (*(volatile uint32_t *)0xF00914)
-#define TAPE_LEN      (*(volatile uint32_t *)0xF00918)
-#endif
-
 #define ART_W 640
 #define ART_H 480
 #define ART_X0 0
@@ -93,7 +86,7 @@ static void art_fill(int sx, int sy, uint8_t new_c) {
     if (sx < 0 || sx >= ART_W || sy < 0 || sy >= ART_H) return;
     uint8_t old_c = art_pget(sx, sy);
     if (old_c == new_c) return;
-    uint32_t *stk = (uint32_t *)0x480000; int sp = 0;
+    uint32_t *stk = (uint32_t *)0x500000; int sp = 0;
     stk[sp++] = ((uint32_t)sy << 16) | (uint32_t)sx;
     art_pset(sx, sy, new_c);
     while (sp > 0 && sp < 65000) {
@@ -337,7 +330,7 @@ void run_paint(const char *open_file) {
         uint8_t k = KEY_IN;
         if (!k) continue;
 
-        if (k == 27) { fmode = saved_fmode; return; }
+        if (k == 27) { mouse_show(0); TEXT_MODE = saved_tmode; fmode = saved_fmode; cls(); return; }
         else if (k == 9 || k == 32) { show_hud = !show_hud; redraw = 1; }
         else if (k == '[') { fg_col--; redraw = 1; }
         else if (k == ']') { fg_col++; redraw = 1; }
@@ -369,9 +362,13 @@ void run_paint(const char *open_file) {
             if (art_prompt_name("Open Image from Disk A:", art_filename)) {
                 art_save_undo();
                 scpy((char *)0x1A0000, art_filename, 64);
-                DISK_DEV = 1; TAPE_NAME_PTR = 0x1A0000; tape_exec(5);
-                memcpy(art_canvas, (const void *)0x120000, ART_W * ART_H);
-                scpy(status_txt, "Loaded", 32);
+                DISK_DEV = 1; TAPE_NAME_PTR = 0x1A0000; TAPE_LEN = 0; tape_exec(5);
+                if (TAPE_LEN != 0xFFFFFFFF) {
+                    memcpy(art_canvas, (const void *)0x120000, ART_W * ART_H);
+                    scpy(status_txt, "Loaded", 32);
+                } else {
+                    scpy(status_txt, "Load error!", 32);
+                }
             }
             redraw = 1;
         }

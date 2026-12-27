@@ -51,8 +51,11 @@ static uint8_t kb_hex_col(char c) {
 }
 static void kb_load_tile(int pat, const char *rows[16]) {
     for (int y = 0; y < 16; y++)
-        for (int x = 0; x < 16; x++)
-            SPR_PAT[pat * 256 + y * 16 + x] = kb_hex_col(rows[y][x]);
+        for (int bx = 0; bx < 8; bx++) {
+            uint8_t hi = kb_hex_col(rows[y][bx * 2]);
+            uint8_t lo = kb_hex_col(rows[y][bx * 2 + 1]);
+            SPR_PAT[pat * 128 + y * 8 + bx] = (uint8_t)((hi << 4) | lo);
+        }
 }
 static void kb_build_patterns(void) {
     *(volatile uint32_t *)0xF00104 = 0x00121212;
@@ -549,7 +552,7 @@ static void kb_build_items_and_props(void) {
         "..1FFFF11FFFF1..","..11111..11111..","................","................",
         "................","................","................","................"
     };
-    for(int i=0;i<256;i++) SPR_PAT[8*256+i]=SPR_PAT[i]; kb_load_tile(9, hero_tr_jump); kb_load_tile(10, hero_bl_jump); kb_load_tile(11, hero_br_jump);
+    for(int i=0;i<128;i++) SPR_PAT[8*128+i]=SPR_PAT[i]; kb_load_tile(9, hero_tr_jump); kb_load_tile(10, hero_bl_jump); kb_load_tile(11, hero_br_jump);
     kb_load_tile(33, hero_tr_blink); kb_load_tile(34, fire_t2); kb_load_tile(35, fire_b2);     static const char *ded_t2[16] = {
         "................","....11111111....","...1666666661...","..166666666661..",
         "..111111111111..","...1EEEEEEEE1...","...1E11EE11E1...","...1EEEEEEEE1...",
@@ -582,7 +585,12 @@ static void kb_build_items_and_props(void) {
 static void kb_meta_px(int base, int cols, int rows, int x, int y, uint8_t c) {
     if (x < 0 || x >= cols * 16 || y < 0 || y >= rows * 16) return;
     int pat = base + (y >> 4) * cols + (x >> 4);
-    SPR_PAT[pat * 256 + (y & 15) * 16 + (x & 15)] = c;
+    int px = x & 15, py = y & 15;
+    volatile uint8_t *p = SPR_PAT + pat * 128 + py * 8 + (px >> 1);
+    uint8_t v = *p;
+    if (px & 1) v = (uint8_t)((v & 0xF0) | (c & 0x0F));
+    else        v = (uint8_t)((v & 0x0F) | ((c & 0x0F) << 4));
+    *p = v;
 }
 static void kb_meta_box(int base, int cols, int rows, int x1, int y1, int x2, int y2, uint8_t c) {
     for (int y = y1; y <= y2; y++) for (int x = x1; x <= x2; x++) kb_meta_px(base, cols, rows, x, y, c);
@@ -591,7 +599,7 @@ static void kb_meta_hline(int base, int cols, int rows, int x1, int x2, int y, u
     for (int x = x1; x <= x2; x++) kb_meta_px(base, cols, rows, x, y, c);
 }
 static void kb_build_env_tiles(void) {
-    for (int p = 60; p < 156; p++) for (int i = 0; i < 256; i++) SPR_PAT[p * 256 + i] = 0;
+    for (int p = 60; p < 156; p++) for (int i = 0; i < 128; i++) SPR_PAT[p * 128 + i] = 0;
     static const char *t_grass[16] = {
         "CECCCCCCCECCCCCC","CCCCCCCCCCCCCCCC","44C4444C4444C444","1414444144441444",
         "6666666666666666","66E6666666666666","6688666666666666","6878666666666666",
@@ -726,15 +734,19 @@ static void kb_blit_meta1x(int sx, int sy, int base, int cols, int rows) {
         for (int tc = 0; tc < cols; tc++) {
             int px0 = sx + tc * 16;
             if (px0 >= 640 || px0 + 16 <= 0) continue;
-            const volatile uint8_t *tp = SPR_PAT + (base + tr * cols + tc) * 256;
+            const volatile uint8_t *tp = SPR_PAT + (base + tr * cols + tc) * 128;
             for (int dy = 0; dy < 16; dy++) {
                 int y = py0 + dy;
                 if (y < 18 || y >= 448) continue;
                 uint8_t *dst = vram + y * 640;
-                const volatile uint8_t *row = tp + dy * 16;
+                const volatile uint8_t *row = tp + dy * 8;
                 for (int dx = 0; dx < 16; dx++) {
                     int x = px0 + dx;
-                    if (x >= 0 && x < 640) { uint8_t c = row[dx]; if (c) dst[x] = c; }
+                    if (x >= 0 && x < 640) {
+                        uint8_t b = row[dx >> 1];
+                        uint8_t c = (dx & 1) ? (b & 0x0F) : (b >> 4);
+                        if (c) dst[x] = c;
+                    }
                 }
             }
         }
@@ -784,16 +796,18 @@ static const KbPlat plats[6][6] = {
 };
 static void kb_blit_tile4x(int sx, int sy, int pat) {
     if (sx <= -64 || sx >= 640) return;
-    const volatile uint8_t *tp = SPR_PAT + pat * 256;
+    const volatile uint8_t *tp = SPR_PAT + pat * 128;
     for (int dy = 0; dy < 64; dy++) {
         int y = sy + dy;
         if (y < 18 || y >= 448) continue;
         uint8_t *dst = vram + y * 640;
-        const volatile uint8_t *row = tp + (dy >> 2) * 16;
+        const volatile uint8_t *row = tp + (dy >> 2) * 8;
         for (int dx = 0; dx < 64; dx++) {
             int x = sx + dx;
             if (x >= 0 && x < 640) {
-                uint8_t c = row[dx >> 2];
+                int sxp = dx >> 2;
+                uint8_t b = row[sxp >> 1];
+                uint8_t c = (sxp & 1) ? (b & 0x0F) : (b >> 4);
                 if (c) dst[x] = c;
             }
         }
@@ -819,7 +833,11 @@ static void kb_prerender_world(void) {
                 for (int wy_w = 416; wy_w < 448; wy_w += 16)
                     for (int dy = 0; dy < 16; dy++) for (int dx = 0; dx < 16; dx++) {
                         int sx = wx_w + dx - cam;
-                        if (sx >= 0 && sx < 640) vram[(wy_w + dy) * 640 + sx] = SPR_PAT[46 * 256 + dy * 16 + (dx & 15)];
+                        if (sx >= 0 && sx < 640) {
+                            int wx = dx & 15;
+                            uint8_t b = SPR_PAT[46 * 128 + dy * 8 + (wx >> 1)];
+                            vram[(wy_w + dy) * 640 + sx] = (wx & 1) ? (b & 0x0F) : (b >> 4);
+                        }
                     }
         }
         for (int rr = 0; rr < 6; rr++) for (int i = 0; i < 6; i++) {
@@ -833,17 +851,18 @@ static void kb_prerender_world(void) {
             int bpat = is_g ? ((col == 8) ? 44 : 30) : ((col == 11 || col == 14) ? 45 : ((col == 8) ? 44 : 31));
             for (int y = plats[rr][i].y1; y <= plats[rr][i].y2 && y < 448; y++) {
                 if (!is_g && (y - plats[rr][i].y1) >= 14) break;
-                int ty16 = ((y - plats[rr][i].y1) & 15) * 16;
+                int ty8 = ((y - plats[rr][i].y1) & 15) * 8;
                 uint8_t *dst = vram + y * 640;
-                const volatile uint8_t *tp_mid = SPR_PAT + bpat * 256 + ty16;
+                const volatile uint8_t *tp_mid = SPR_PAT + bpat * 128 + ty8;
                 for (int x = x1; x <= x2; x++) {
                     int rel_x = x + cam - wx1, dist_r = wx2 - (x + cam), tx = rel_x & 15;
                     const volatile uint8_t *tp = tp_mid;
                     if (!is_g && bpat == 31) {
-                        if (rel_x < 16) { tp = SPR_PAT + 42 * 256 + ty16; tx = rel_x; }
-                        else if (dist_r < 16) { tp = SPR_PAT + 43 * 256 + ty16; tx = 15 - dist_r; }
+                        if (rel_x < 16) { tp = SPR_PAT + 42 * 128 + ty8; tx = rel_x; }
+                        else if (dist_r < 16) { tp = SPR_PAT + 43 * 128 + ty8; tx = 15 - dist_r; }
                     }
-                    uint8_t c = tp[tx];
+                    uint8_t b = tp[tx >> 1];
+                    uint8_t c = (tx & 1) ? (b & 0x0F) : (b >> 4);
                     if (c) dst[x] = (night && bpat == 30 && c == 12) ? 7 : c;
                 }
             }

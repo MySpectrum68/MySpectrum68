@@ -6,12 +6,6 @@
 #include "data.h"
 #include "bios.h"
 
-#define NET_HOST_PTR (*(volatile uint32_t *)0xF00920)
-#define NET_PORT     (*(volatile uint16_t *)0xF00924)
-#define NET_BUF_PTR  (*(volatile uint32_t *)0xF00926)
-#define NET_LEN      (*(volatile uint32_t *)0xF0092A)
-#define NET_STATUS   (*(volatile uint8_t  *)0xF0092E)
-#define NET_CMD      (*(volatile uint8_t  *)0xF0092F)
 
 static char irc_server[64]  = "irc.rusnet.org.ru";
 static uint16_t irc_port    = 6667;

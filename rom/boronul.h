@@ -54,8 +54,7 @@ void bc_scan_panel(int idx) {
     pn->count = 0;
     if (pn->dev == 1 && pn->cwd[0]) scpy(pn->files[pn->count++], "../", 8);
     *(volatile uint32_t *)0x1A0100 = 0; scpy((char *)0x1A0000, (pn->dev == 1) ? pn->cwd : "", 64);
-    DISK_DEV = pn->dev; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 3;
-    while (TAPE_CMD == 1) {}
+    DISK_DEV = pn->dev; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; tape_exec(3);
     if (pn->dev == 1 && *(char *)0x1A0100 == 0 && (SD_CTRL & 2)) {
         fat16_list_dir((char *)0x1A0100, 4096);
     }
@@ -247,13 +246,12 @@ void bc_view_file(void) {
     char fp[80]; bc_full_path(bc_act, fn, fp, 80);
     if (is_image_ext(fn)) { view_image_file(fp, pn->dev); bc_redraw_all(); return; }
     scpy((char *)0x1A0000, fp, 64); DISK_DEV = pn->dev; if (pn->dev == 0) tape_flash();
-    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
-    while (TAPE_CMD == 1) {}
-    if (pn->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) && (SD_CTRL & 2)) {
-        uint32_t sz = fat16_load_file(fp, (uint8_t *)0x1A0100, 131072);
+    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; tape_exec(2);
+    if (pn->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || TAPE_LEN == 0) && (SD_CTRL & 2)) {
+        uint32_t sz = fat16_load_file(fp, (uint8_t *)0x1A0100, 131072, 0);
         if (sz != 0xFFFFFFFF) TAPE_LEN = sz;
     }
-    if (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
+    if (TAPE_LEN == 0xFFFFFFFF || TAPE_LEN == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
     if (TAPE_LEN != 0xFFFFFFFF && *(char *)0x1A0100 != 0) {
         int sf = fmode; fmode = 1; ink = 15; paper = 1; cls();
         print("=== VIEW: "); print(fp); print(" ===\n"); print((char *)0x1A0100);
@@ -266,13 +264,12 @@ void bc_hex_view(void) {
     const char *fn = pn->files[pn->sel]; if (bc_is_dir_entry(fn)) return;
     char fp[80]; bc_full_path(bc_act, fn, fp, 80);
     scpy((char *)0x1A0000, fp, 64); DISK_DEV = pn->dev;
-    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
-    while (TAPE_CMD == 1) {}
-    if (pn->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) && (SD_CTRL & 2)) {
-        uint32_t sz = fat16_load_file(fp, (uint8_t *)0x1A0100, 131072);
+    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; tape_exec(2);
+    if (pn->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || TAPE_LEN == 0) && (SD_CTRL & 2)) {
+        uint32_t sz = fat16_load_file(fp, (uint8_t *)0x1A0100, 131072, 0);
         if (sz != 0xFFFFFFFF) TAPE_LEN = sz;
     }
-    if (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
+    if (TAPE_LEN == 0xFFFFFFFF || TAPE_LEN == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
     uint32_t len = TAPE_LEN; if (len == 0xFFFFFFFF || len == 0) return;
     const uint8_t *buf = (const uint8_t *)0x1A0100; const char *hex = "0123456789ABCDEF";
     uint32_t ofs = 0; int sf = fmode; fmode = 1; ink = 15; paper = 1;
@@ -303,17 +300,16 @@ void bc_copy_file(int move_mode) {
     const char *fn = src->files[src->sel]; if (bc_is_dir_entry(fn)) return;
     char src_fp[80], dst_fp[80]; bc_full_path(bc_act, fn, src_fp, 80); bc_full_path(1 - bc_act, fn, dst_fp, 80);
     scpy((char *)0x1A0000, src_fp, 64); DISK_DEV = src->dev; if (src->dev == 0) tape_flash();
-    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
-    while (TAPE_CMD == 1) {}
-    if (src->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) && (SD_CTRL & 2)) {
-        uint32_t sz = fat16_load_file(src_fp, (uint8_t *)0x1A0100, 131072);
+    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; tape_exec(2);
+    if (src->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || TAPE_LEN == 0) && (SD_CTRL & 2)) {
+        uint32_t sz = fat16_load_file(src_fp, (uint8_t *)0x1A0100, 131072, 0);
         if (sz != 0xFFFFFFFF) TAPE_LEN = sz;
     }
-    if (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
+    if (TAPE_LEN == 0xFFFFFFFF || TAPE_LEN == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
     if (TAPE_LEN != 0xFFFFFFFF && *(char *)0x1A0100 != 0) {
         scpy((char *)0x1A0000, dst_fp, 64); DISK_DEV = dst->dev; if (dst->dev == 0) tape_flash();
-        TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 1;
-        if (move_mode) { scpy((char *)0x1A0000, src_fp, 64); DISK_DEV = src->dev; TAPE_NAME_PTR = 0x1A0000; TAPE_CMD = 4; bc_scan_panel(bc_act); }
+        TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; tape_exec(1);
+        if (move_mode) { scpy((char *)0x1A0000, src_fp, 64); DISK_DEV = src->dev; TAPE_NAME_PTR = 0x1A0000; tape_exec(4); bc_scan_panel(bc_act); }
         bc_scan_panel(1 - bc_act);
     }
 }
@@ -324,14 +320,14 @@ void bc_rename_entry(void) {
     char new_name[24]; if (!bc_input_box("RENAME FILE / FOLDER:", fn, new_name, 22)) return;
     char old_fp[80], new_fp[80]; bc_full_path(bc_act, fn, old_fp, 80); bc_full_path(bc_act, new_name, new_fp, 80);
     scpy((char *)0x1A0000, old_fp, 64); scpy((char *)0x1A0100, new_fp, 64);
-    DISK_DEV = 1; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 7; bc_scan_panel(bc_act);
+    DISK_DEV = 1; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; tape_exec(7); bc_scan_panel(bc_act);
 }
 
 void bc_mkdir_entry(void) {
     BcPanel *pn = &bc_pan[bc_act]; if (pn->dev != 1) return;
     char name[20]; if (!bc_input_box("CREATE NEW FOLDER:", 0, name, 18)) return;
     char full[80]; bc_full_path(bc_act, name, full, 80);
-    scpy((char *)0x1A0000, full, 64); DISK_DEV = 1; TAPE_NAME_PTR = 0x1A0000; TAPE_CMD = 6; bc_scan_panel(bc_act);
+    scpy((char *)0x1A0000, full, 64); DISK_DEV = 1; TAPE_NAME_PTR = 0x1A0000; tape_exec(6); bc_scan_panel(bc_act);
 }
 
 void bc_del_file(void) {
@@ -339,20 +335,19 @@ void bc_del_file(void) {
     const char *fn = pn->files[pn->sel]; if (fn[0] == '.' && fn[1] == '.') return;
     if (!bc_confirm_box("DELETE FILE / FOLDER?", fn)) return;
     char fp[80]; bc_full_path(bc_act, fn, fp, 80);
-    scpy((char *)0x1A0000, fp, 64); DISK_DEV = pn->dev; TAPE_NAME_PTR = 0x1A0000; TAPE_CMD = 4; bc_scan_panel(bc_act);
+    scpy((char *)0x1A0000, fp, 64); DISK_DEV = pn->dev; TAPE_NAME_PTR = 0x1A0000; tape_exec(4); bc_scan_panel(bc_act);
 }
 
 void bc_load_basic(void) {
     BcPanel *pn = &bc_pan[bc_act]; if (pn->count == 0) return;
     char fp[80]; bc_full_path(bc_act, pn->files[pn->sel], fp, 80);
     scpy((char *)0x1A0000, fp, 64); DISK_DEV = pn->dev; if (pn->dev == 0) tape_flash();
-    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; TAPE_CMD = 2;
-    while (TAPE_CMD == 1) {}
-    if (pn->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) && (SD_CTRL & 2)) {
-        uint32_t sz = fat16_load_file(fp, (uint8_t *)0x1A0100, 131072);
+    *(volatile uint32_t *)0x1A0100 = 0; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = 0x1A0100; tape_exec(2);
+    if (pn->dev == 1 && (TAPE_LEN == 0xFFFFFFFF || TAPE_LEN == 0) && (SD_CTRL & 2)) {
+        uint32_t sz = fat16_load_file(fp, (uint8_t *)0x1A0100, 131072, 0);
         if (sz != 0xFFFFFFFF) TAPE_LEN = sz;
     }
-    if (TAPE_LEN == 0xFFFFFFFF || *(char *)0x1A0100 == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
+    if (TAPE_LEN == 0xFFFFFFFF || TAPE_LEN == 0) bc_fill_builtin(bc_pan[bc_act].files[bc_pan[bc_act].sel]);
     if (TAPE_LEN != 0xFFFFFFFF && *(char *)0x1A0100 != 0) {
         prog_cnt = 0; reset_vars(); char *s = (char *)0x1A0100;
         while (*s) {
@@ -372,6 +367,8 @@ static int is_bin_ext(const char *s) {
 }
 
 void run_boronul(void) {
+    int old_fmode = fmode;
+    uint16_t old_tmode = TEXT_MODE;
     if (0) { TEXT_MODE = 1; for (int i = 0; i < 2400; i++) TEXT_RAM[i] = 0x1F20; } else { TEXT_MODE = 0; }
     uint8_t old_b = BORDER_COLOR; int old_ink = ink, old_pap = paper; BORDER_COLOR = 1;
     bc_pan[0].dev = 0; bc_pan[0].cwd[0] = 0; bc_pan[0].sel = 0; bc_pan[0].top = 0;
@@ -445,6 +442,6 @@ void run_boronul(void) {
             else { bc_load_basic(); break; }
         }
     }
-    BORDER_COLOR = old_b; ink = old_ink; paper = old_pap; cls();
+    BORDER_COLOR = old_b; ink = old_ink; paper = old_pap; fmode = old_fmode; cls(); TEXT_MODE = old_tmode;
 }
 #endif

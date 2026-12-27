@@ -42,9 +42,29 @@ uint32_t __umodsi3(uint32_t a, uint32_t b) {
 #include "mouse.h"
 #include "viewer.h"
 #include "basic.h"
+#include "boronul.h"
+#include "modern.h"
 #include "bios.h"
 #include "browser.h"
 #include "mesh.h"
+#include "chunk_demo.h"
+
+/* External .BIN programs assume page 0.  Save the current ROM page/scroll
+ * state, run the staged program, then put the ROM state back on return. */
+static int run_staged_app(void) {
+    uint32_t saved_base = VIDEO_BASE;
+    uint8_t *saved_vram = vram;
+    uint16_t saved_sx = SCROLL_X, saved_sy = SCROLL_Y;
+    VIDEO_BASE = 0x120000UL;
+    vram = (uint8_t *)0x120000;
+    SCROLL_X = 0; SCROLL_Y = 0;
+    ((void (*)(void))0x1C0000)();
+    VIDEO_BASE = saved_base;
+    vram = saved_vram;
+    SCROLL_X = saved_sx; SCROLL_Y = saved_sy;
+    return 1;
+}
+
 int run_disk_bin(const char *fname) {
     volatile char *ext_name = (volatile char *)0xF00E00;
     char *emu_name = (char *)0x1A0000;
@@ -60,21 +80,24 @@ int run_disk_bin(const char *fname) {
     DISK_DEV = 1;
     TAPE_NAME_PTR = 0x1A0000;
     uint32_t saved_f2_len = TAPE_LEN;
-    TAPE_BUF_PTR = 0x1C0000;
+    /* Stage the OSD load in the large scratch buffer.  Writing directly to
+     * 0x1C0000 lets an oversized .BIN overwrite the stack before the length
+     * check below can run. */
+    TAPE_BUF_PTR = LOAD_BUF_BASE;
     TAPE_LEN = 0;
     TAPE_CMD = 2;
     for (volatile uint32_t tw = 0; tw < 2000000UL && (TAPE_CMD == 1 || TAPE_CMD == 2); tw++) {}
     if (TAPE_LEN != 0xFFFFFFFF && TAPE_LEN > 0 && TAPE_LEN <= 0x38000) {
+        memcpy((void *)0x1C0000, (const void *)LOAD_BUF_BASE, (size_t)TAPE_LEN);
         TEXT_MODE = 0;
-        ((void (*)(void))0x1C0000)();
-        return 1;
+        return run_staged_app();
     }
     if (SD_CTRL & 2) {
-        uint32_t len = fat16_load_file(fname, (uint8_t *)0x1C0000, 0x38000);
-        if (len != 0xFFFFFFFF && len > 0 && len <= 0x38000) {
+        uint32_t full = 0;
+        uint32_t len = fat16_load_file(fname, (uint8_t *)0x1C0000, 0x38000, &full);
+        if (len != 0xFFFFFFFF && len > 0 && len <= 0x38000 && full == len) {
             TEXT_MODE = 0;
-            ((void (*)(void))0x1C0000)();
-            return 1;
+            return run_staged_app();
         }
     }
     if (saved_f2_len != 0xFFFFFFFF && saved_f2_len > 0 && saved_f2_len <= 0x38000) {
@@ -82,8 +105,7 @@ int run_disk_bin(const char *fname) {
         uint8_t *dst = (uint8_t *)0x1C0000;
         for (uint32_t i = 0; i < saved_f2_len; i++) dst[i] = src[i];
         TEXT_MODE = 0;
-        ((void (*)(void))0x1C0000)();
-        return 1;
+        return run_staged_app();
     }
     cls();
     print("File not found in /games/MySpectrum68/programm: ");
@@ -111,37 +133,51 @@ static const char *cmds[] = {
 
 int sel_line = 0;
 
-void draw_editor_screen(void) {
-    cls();
-    int max_rows = (420 / char_h());
-    int start = 0;
-    if (sel_line >= prog_cnt && prog_cnt > 0) sel_line = prog_cnt - 1;
-    if (sel_line >= max_rows) start = sel_line - max_rows + 1;
-
-    uint8_t base_ink = ink, base_pap = paper;
-    for (int i = start; i < prog_cnt && (i - start) < max_rows; i++) {
-        int is_sel = (i == sel_line);
-        ink = is_sel ? 15 : base_ink;
-        paper = is_sel ? 1 : base_pap;
-        print_int(prog[i].num);
-        print(is_sel ? ">" : " ");
-        print(prog[i].text);
-        while (cx < 640) { putc_xy(cx, cy, ' ', ink, paper); cx += char_w(); }
-        cx = 0; cy += char_h();
-    }
-    ink = base_ink; paper = base_pap;
-    int sep_y = 432;
-    for (int x = 0; x < 640; x += char_w()) putc_xy(x, sep_y, (char)196, ink, paper);
+static int last_in_rows = 1;
+static int ready_pending = 0;
+void draw_editor_screen_rows(int in_rows) {
+if (in_rows < 1) in_rows = 1; if (in_rows > 6) in_rows = 6;
+last_in_rows = in_rows;
+cls();
+if (ready_pending) { ready_pending = 0; print("ALT-DOS 68 BASIC Ready\n"); }
+int ch = char_h(), cw = char_w();
+int bar_y = 480 - in_rows * ch;
+int sep_y = bar_y - ch;
+int max_rows = sep_y / ch;
+int start = 0;
+if (sel_line >= prog_cnt && prog_cnt > 0) sel_line = prog_cnt - 1;
+if (sel_line >= max_rows) start = sel_line - max_rows + 1;
+uint8_t base_ink = ink, base_pap = paper;
+for (int i = start; i < prog_cnt && (i - start) < max_rows; i++) {
+int is_sel = (i == sel_line);
+ink = is_sel ? 15 : base_ink;
+paper = is_sel ? 1 : base_pap;
+cx = 0; cy = (i - start) * ch;
+print_int(prog[i].num);
+print(is_sel ? ">" : " ");
+print(prog[i].text);
+int max_c = 640 / cw;
+while (cx < max_c) { putc_xy(cx * cw, cy, ' ', ink, paper); cx++; }
 }
-
+ink = base_ink; paper = base_pap;
+for (int x = 0; x < 640; x += cw) putc_xy(x, sep_y, (char)196, ink, paper);
+}
+void draw_editor_screen(void) { draw_editor_screen_rows(last_in_rows); }
 void draw_input_bar(const char *line, int len, int pos, int cur_vis) {
-    int max_c = (fmode == 3) ? 40 : 80;
-    for (int i = 0; i < max_c; i++) putc_xy(i * char_w(), 448, ' ', ink, paper);
-    for (int i = 0; i < len && i < max_c; i++) putc_xy(i * char_w(), 448, line[i], ink, paper);
-    char cur_ch = (pos < len) ? line[pos] : 'K';
-    if (cur_vis && pos < max_c) putc_xy(pos * char_w(), 448, cur_ch, 7, 0);
-}
-
+int cw = char_w(), ch = char_h();
+int max_c = 640 / cw;
+int in_rows = ((len > pos ? len : pos) / max_c) + 1;
+if (in_rows < 1) in_rows = 1; if (in_rows > 6) in_rows = 6;
+if (in_rows != last_in_rows) draw_editor_screen_rows(in_rows);
+int bar_y = 480 - in_rows * ch;
+for (int r = 0; r < in_rows; r++)
+for (int c = 0; c < max_c; c++) putc_xy(c * cw, bar_y + r * ch, ' ', ink, paper);
+for (int i = 0; i < len && i < in_rows * max_c; i++)
+putc_xy((i % max_c) * cw, bar_y + (i / max_c) * ch, line[i], ink, paper);
+int cw_b = char_w(), ch_b = char_h(), mc_b = 640 / cw_b, by_b = 480 - last_in_rows * ch_b;
+ char cur_ch = (pos < len) ? line[pos] : 'K';
+ if (pos < last_in_rows * mc_b) putc_xy((pos % mc_b) * cw_b, by_b + (pos / mc_b) * ch_b, cur_vis ? cur_ch : (pos < len ? line[pos] : ' '), cur_vis ? 7 : ink, cur_vis ? 0 : paper);
+ }
 void int_to_str(uint16_t v, char *out, int *out_len) {
     char tmp[8]; int i = 0, p = 0;
     if (v == 0) { out[p++] = '0'; }
@@ -203,8 +239,8 @@ static void build_post_str(char *out) {
     uint8_t hw_flags = *(volatile uint8_t *)0xF00955;
     int is_fpga = ((hw_flags & 0xE0) == 0xA0);
     int is_sd   = ((hw_flags & 0x10) != 0);
-    const char *pfx = is_fpga ? (is_sd ? "v0.10 FPGA/SD " : "v0.10 FPGA/MEM ")
-                              : (is_sd ? "v0.10 EMU/SD "  : "v0.10 EMU/MEM ");
+    const char *pfx = is_fpga ? (is_sd ? "v0.15 FPGA/SD " : "v0.15 FPGA/MEM ")
+                              : (is_sd ? "v0.15 EMU/SD "  : "v0.15 EMU/MEM ");
     int p = 0;
     while (pfx[p]) { out[p] = pfx[p]; p++; }
     for (int i = 7; i >= 0; i--) out[p++] = hex[(hi >> (i * 4)) & 15];
@@ -221,10 +257,10 @@ static void recolor_menu_bar(int x0, int y0, int x1, int y1, uint8_t from_c, uin
 
 void draw_menu_frame(int bx, int by, int bw, int bh) {
     TEXT_MODE = 0; // Pure 640x480 graphics for exact 24px-spaced ZX +2/+3 menu layout!
+    VIDEO_BASE = 0x120000UL; vram = (uint8_t *)0x120000; SCROLL_X = 0; SCROLL_Y = 0;
     fmode = 1; ink = 0; paper = 7; BORDER_COLOR = 7;
     if ((DMA_CTRL & 2) == 0) {
-        DMA_DST = 0x120000; DMA_LEN = 307200; DMA_MODE = 7; DMA_CTRL = 1;
-        for (volatile uint32_t dw = 0; dw < 200000UL && (DMA_CTRL & 1); dw++) {}
+        dma_fill(0x120000u, 307200u, 7);
     } else {
         uint32_t *v32 = (uint32_t *)vram;
         for (int i = 0; i < 76800; i++) v32[i] = 0x07070707UL;
@@ -248,17 +284,19 @@ void draw_menu_frame(int bx, int by, int bw, int bh) {
 }
 
 static void show_programs_submenu(void) {
-    const char *pitems[8] = {
+    const char *pitems[10] = {
         "CatEye Web   ", "Meshtastic   ", "AI Assistant ", "IRC Chat     ",
-        "ArtStudio-68 ", "Kolobok 68   ", "Super Mario  ", "<- Back      "
+        "ArtStudio-68 ", "Kolobok 68   ", "Super Mario  ", "Super Mario+ ",
+        "Chunk Demo   ",
+        "<- Back      "
     };
-    int sel = 0, bx = 208, by = 72, bw = 224, bh = 254;
+    int sel = 0, bx = 208, by = 72, bw = 224, bh = 302;
     draw_menu_frame(bx, by, bw, bh);
     menu_puts3(bx + 6, by + 4, "PROGRAM", 15, 0);
     int prev_sel = -1;
     while (1) {
         if (prev_sel == -1) {
-            for (int i = 0; i < 8; i++) {
+            for (int i = 0; i < 10; i++) {
                 uint8_t bg = (i == sel) ? 13 : 15;
                 draw_box(bx, by + 28 + i * 24, bx + bw - 1, by + 28 + i * 24 + 23, bg);
                 menu_puts3(bx + 8, by + 34 + i * 24, pitems[i], 0, bg);
@@ -282,9 +320,9 @@ static void show_programs_submenu(void) {
                 else if (edge & 0x0020) k = 27;
             }
         }
-        if (k == 17) { sel = (sel + 7) % 8; boot_click(); }
-        else if (k == 18) { sel = (sel + 1) % 8; boot_click(); }
-        else if (k == 27 || (k == 13 && sel == 7)) { boot_click(); return; }
+        if (k == 17) { sel = (sel + 9) % 10; boot_click(); }
+        else if (k == 18) { sel = (sel + 1) % 10; boot_click(); }
+        else if (k == 27 || (k == 13 && sel == 9)) { boot_click(); return; }
         else if (k == 13) {
             boot_click();
             if (sel == 0) { TEXT_MODE = 1; run_browser("http://example.com"); }
@@ -294,6 +332,8 @@ static void show_programs_submenu(void) {
             else if (sel == 4) { TEXT_MODE = 0; run_paint(0); }
             else if (sel == 5) { TEXT_MODE = 0; run_disk_bin("KOLOBOK.BIN"); }
             else if (sel == 6) { TEXT_MODE = 0; run_disk_bin("MARIO.BIN"); }
+            else if (sel == 7) { TEXT_MODE = 0; run_disk_bin("MARIOPLS.BIN"); }
+            else if (sel == 8) { TEXT_MODE = 0; run_chunk_demo(); }
             draw_menu_frame(bx, by, bw, bh);
             menu_puts3(bx + 6, by + 4, "PROGRAM", 15, 0);
             prev_sel = -1;
@@ -350,7 +390,7 @@ void show_boot_menu(void) {
             if (sel == 0) { run_boronul(); if (prog_cnt == 0) { draw_menu_frame(bx, by, bw, bh); prev_sel = -1; continue; } fmode = BIOS_CFG->def_font; cls(); }
             fmode = BIOS_CFG->def_font; ink = BIOS_CFG->def_ink; paper = BIOS_CFG->def_paper; BORDER_COLOR = BIOS_CFG->def_border; cls();
             if (sel == 2) { run_modern_basic(); draw_menu_frame(bx, by, bw, bh); prev_sel = -1; continue; }
-            else if (sel == 3) { print("ALT-DOS 68 BASIC Ready\n"); }
+            else if (sel == 3) { ready_pending = 1; }
             else if (sel == 4) { exec_line_seq("DIR"); }
             else if (sel == 5) { exec_line_seq("CAT"); }
             cx = 0; break;
@@ -552,14 +592,15 @@ void main(void) {
     init_sprites();
     mouse_init_cursor();
     bios_init();
-    char line[80];
+    char line[256] = {0};
     int len = 0, pos = 0, cur_vis = 0;
     uint32_t blink = 0;
     if (BIOS_CFG->magic == 0x4D533332UL && BIOS_CFG->boot_mode == 1) { fmode = BIOS_CFG->def_font; ink = BIOS_CFG->def_ink; paper = BIOS_CFG->def_paper; BORDER_COLOR = BIOS_CFG->def_border; run_boronul(); }
     else if (BIOS_CFG->magic == 0x4D533332UL && BIOS_CFG->boot_mode == 2) { fmode = BIOS_CFG->def_font; ink = BIOS_CFG->def_ink; paper = BIOS_CFG->def_paper; BORDER_COLOR = BIOS_CFG->def_border; run_modern_basic(); }
     else if (BIOS_CFG->magic == 0x4D533332UL && BIOS_CFG->boot_mode == 3) { fmode = BIOS_CFG->def_font; ink = BIOS_CFG->def_ink; paper = BIOS_CFG->def_paper; BORDER_COLOR = BIOS_CFG->def_border; cls(); }
     else show_boot_menu();
-    if (BIOS_CFG->autoexec) {
+    draw_editor_screen(); draw_input_bar(line, len, pos, 1);
+ if (BIOS_CFG->autoexec) {
         exec_line_seq("DLOAD \"AUTOEXEC.BAS\"");
         if (prog_cnt > 0) exec_line_seq("RUN");
     }
@@ -568,13 +609,17 @@ void main(void) {
         if (blink >= 120000) {
             blink = 0; cur_vis = !cur_vis;
             
-            char cur_ch = (pos < len) ? line[pos] : 'K';
-            putc_xy(pos * char_w(), 448, cur_vis ? cur_ch : (pos < len ? line[pos] : ' '), cur_vis ? 7 : ink, cur_vis ? 0 : paper);
+            draw_input_bar(line, len, pos, cur_vis);
             
         }
         uint8_t k = KEY_IN;
         if (k) {
-            if (k == 27) { show_boot_menu(); len = 0; pos = 0; continue; }
+            if (k == 27) {
+                show_boot_menu();
+                len = 0; pos = 0;
+                if (ready_pending) { draw_editor_screen(); draw_input_bar(line, len, pos, 1); }
+                continue;
+            }
             if (k == 17 && prog_cnt > 0) { if (sel_line > 0) sel_line--; draw_editor_screen(); }
             else if (k == 18 && prog_cnt > 0) { if (sel_line < prog_cnt - 1) sel_line++; draw_editor_screen(); }
             else if (k == 19 && pos > 0) pos--;
@@ -603,9 +648,14 @@ void main(void) {
                 if (wl > 0) {
                     for (int i = 0; cmds[i]; i++) {
                         int m = 1;
-                        for (int j = 0; j < wl; j++) if (cmds[i][j] != line[ws + j] && cmds[i][j] != line[ws + j] - 32) m = 0;
+                        for (int j = 0; j < wl; j++) {
+                            if (!cmds[i][j] || (cmds[i][j] != line[ws + j] && cmds[i][j] != line[ws + j] - 32)) {
+                                m = 0;
+                                break;
+                            }
+                        }
                         if (m) {
-                            for (int j = wl; cmds[i][j] && len < (fmode == 3 ? 38 : 75); j++) {
+                            for (int j = wl; cmds[i][j] && len < 238; j++) {
                                 for (int t = len; t > pos; t--) line[t] = line[t - 1];
                                 line[pos++] = cmds[i][j]; len++;
                             }
@@ -613,7 +663,7 @@ void main(void) {
                         }
                     }
                 }
-            } else if (k >= 32 && k != 127 && len < (fmode == 3 ? 38 : 75)) {
+            } else if (k >= 32 && k != 127 && len < 238) {
                 for (int i = len; i > pos; i--) line[i] = line[i - 1];
                 line[pos++] = k; len++;
             }
@@ -622,5 +672,3 @@ void main(void) {
         }
     }
 }
-
-

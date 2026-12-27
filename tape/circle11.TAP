@@ -1,0 +1,8 @@
+5 cls
+10 for  n=0 to 360 step .5
+20 l=pi/180*n
+30 plot 320,240
+40 x=200*cos(l)
+50 y=200*sin(l)
+60 draw x,y
+70 next n

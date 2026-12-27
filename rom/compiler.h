@@ -1,5 +1,6 @@
 #ifndef COMPILER_H
 #define COMPILER_H
+#include "data.h"
 
 /* =========================================================================
  *  ALT-DOS 68 NATIVE BASIC -> MOTOROLA 68000 MACHINE CODE COMPILER (.BIN)
@@ -17,6 +18,9 @@ static void comp_pow(void);
 #define COMP_CODE_BASE 0x1C0000
 #define COMP_VARS_BASE 0x1D8000  /* 26 переменных A..Z (по 4 байта = 104 байта) */
 #define COMP_ARRS_BASE 0x1D8100  /* 8 массивов по 640 int32_t */
+/* Leave a small tail in the 64K code window: label/fixup patch writes can
+ * touch comp_pc..comp_pc+3 even after the last emit was rejected. */
+#define COMP_CODE_MAX  0xFFF0u
 
 static uint8_t *comp_out;
 static uint32_t comp_pc;
@@ -48,7 +52,7 @@ static __attribute__((noinline, used)) int32_t rt_joy(int32_t port) {
 static __attribute__((noinline, used)) int32_t rt_point(int32_t x, int32_t y) {
     int32_t px = x >> 16, py = y >> 16;
     if (px < 0 || px >= 640 || py < 0 || py >= 480) return 0;
-    return (((volatile uint8_t *)0x120000)[py * 640 + px] != paper) ? FP_ONE : 0;
+    return (vram[py * 640 + px] != paper) ? FP_ONE : 0;
 }
 static __attribute__((noinline, used)) void rt_bright(int32_t v) { if (v) { ink |= 8; paper |= 8; } else { ink &= 7; paper &= 7; } }
 static __attribute__((noinline, used)) void rt_inverse(int32_t v) { if (v) { uint8_t t = ink; ink = paper; paper = t; } }
@@ -64,10 +68,6 @@ static __attribute__((noinline, used)) void rt_exec_rom_line(uint32_t text_addr)
     for (int i = 0; i < 26; i++) cv[i] = vars[i];
 }
 
-#define f_out_name ((char *)0x1AF000)
-#define f_out_len (*(volatile uint32_t *)0x1AF040)
-#define f_out_open (*(volatile int *)0x1AF044)
-#define FILE_OUT_BUF ((char *)0x1B0000)
 void f_puts(const char *s);
 void f_put_fp(int32_t v);
 static __attribute__((noinline, used)) void rt_fopen(uint32_t fn_addr) {
@@ -83,6 +83,7 @@ static __attribute__((noinline, used)) void rt_fclose(void) {
     }
 }
 
+static __attribute__((noinline, used)) void rt_init_screen(void) { fmode = 3; ink = 7; paper = 0; cls(); }
 static __attribute__((noinline, used)) void rt_cls(void) { cls(); }
 static __attribute__((noinline, used)) void rt_ink(int32_t c) { ink = (uint8_t)(c >> 16); }
 static __attribute__((noinline, used)) void rt_paper(int32_t c) { paper = (uint8_t)(c >> 16); }
@@ -103,7 +104,7 @@ static __attribute__((noinline, used)) void rt_pause(int32_t f) {
 
 /* Эмиттеры машинных слов и длинных слов Motorola 68000 (Big-Endian) */
 static void emit16(uint16_t w) {
-    if (comp_pc + 2 >= 0x10000) { comp_err = 1; return; }
+    if (comp_pc + 2 > COMP_CODE_MAX) { comp_err = 1; return; }
     comp_out[comp_pc++] = (uint8_t)(w >> 8);
     comp_out[comp_pc++] = (uint8_t)(w & 0xFF);
 }
@@ -288,9 +289,11 @@ static int c_lbl_cnt, c_fix_cnt, c_fsp;
 static uint32_t c_str_pool;
 
 static uint32_t comp_store_str(const char *s, int len) {
+    uint32_t need = (uint32_t)((len + 4) & ~3);
+    if (c_str_pool + need > COMP_VARS_BASE) { comp_err = 1; return 0; }
     uint32_t addr = c_str_pool; char *dst = (char *)addr;
     for (int i = 0; i < len; i++) dst[i] = s[i];
-    dst[len] = 0; c_str_pool += (uint32_t)((len + 4) & ~3); return addr;
+    dst[len] = 0; c_str_pool += need; return addr;
 }
 
 static void comp_cond_jump_false(uint32_t *patch_addr) {
@@ -443,6 +446,7 @@ static void comp_stmt(void) {
     if (c_kw("FOR")) {
         c_skip(); char ch = *cp; if (ch>='a'&&ch<='z') ch-=32; cp++; c_skip(); if (*cp=='=') cp++;
         uint32_t va = COMP_VARS_BASE + (uint32_t)(ch-'A')*4; comp_expr(); m68k_pop_mem(va); c_kw("TO");
+        if (c_str_pool + 8 > COMP_VARS_BASE) { comp_err = 1; return; }
         uint32_t la = c_str_pool; c_str_pool += 4; uint32_t sa = c_str_pool; c_str_pool += 4;
         comp_expr(); m68k_pop_mem(la);
         if (c_kw("STEP")) { comp_expr(); m68k_pop_mem(sa); } else { m68k_push_imm(65536); m68k_pop_mem(sa); }
@@ -505,11 +509,11 @@ static void comp_stmt(void) {
 
 void compile_basic_to_bin(const char *out_name) {
     if (prog_cnt == 0) { print("No BASIC program!\n"); return; }
-    comp_out = (uint8_t *)COMP_CODE_BASE; comp_pc = 0; c_lbl_cnt = 0; c_fix_cnt = 0; c_fsp = 0; c_lsp = 0; comp_arr_cnt = 0; c_str_pool = COMP_CODE_BASE + 0x10000;
-    emit16(0x48E7); emit16(0x3F3E); m68k_jsr((void*)reset_data); emit16(0x207C); emit32(COMP_VARS_BASE); emit16(0x303C); emit16(5200); emit16(0x4298); emit16(0x51C8); emit16(0xFFFC);
-    for (int i = 0; i < prog_cnt; i++) {
+    comp_out = (uint8_t *)COMP_CODE_BASE; comp_pc = 0; c_lbl_cnt = 0; c_fix_cnt = 0; c_fsp = 0; c_lsp = 0; comp_arr_cnt = 0; c_str_pool = COMP_CODE_BASE + 0x10000; comp_err = 0;
+    emit16(0x48E7); emit16(0x3F3E); m68k_jsr((void*)reset_data); m68k_jsr((void*)rt_init_screen); emit16(0x207C); emit32(COMP_VARS_BASE); emit16(0x303C); emit16(5200); emit16(0x4298); emit16(0x51C8); emit16(0xFFFC);
+    for (int i = 0; i < prog_cnt && !comp_err; i++) {
         if (c_lbl_cnt < 512) { c_labels[c_lbl_cnt].line_num = prog[i].num; c_labels[c_lbl_cnt].code_ofs = comp_pc; c_lbl_cnt++; }
-        cp = prog[i].text; while (*cp) { comp_stmt(); c_skip(); if (*cp == ':') { cp++; continue; } break; }
+        cp = prog[i].text; c_skip(); if (*cp >= '0' && *cp <= '9') { while (*cp >= '0' && *cp <= '9') cp++; c_skip(); } while (*cp && !comp_err) { comp_stmt(); c_skip(); if (*cp == ':') { cp++; continue; } break; }
     }
     emit16(0x4CDF); emit16(0x7CFC); emit16(0x4E75);
     for (int f = 0; f < c_fix_cnt; f++) {
@@ -517,6 +521,7 @@ void compile_basic_to_bin(const char *out_name) {
         for (int l = 0; l < c_lbl_cnt; l++) if (c_labels[l].line_num >= c_fixups[f].target_line) { t = COMP_CODE_BASE + c_labels[l].code_ofs; break; }
         uint32_t po = c_fixups[f].patch_ofs; comp_out[po]=t>>24; comp_out[po+1]=t>>16; comp_out[po+2]=t>>8; comp_out[po+3]=t;
     }
+    if (comp_err) { print("Compile error: program too large\n"); return; }
     scpy((char *)0x1A0000, out_name, 64); DISK_DEV = 1; TAPE_NAME_PTR = 0x1A0000; TAPE_BUF_PTR = COMP_CODE_BASE; TAPE_LEN = c_str_pool - COMP_CODE_BASE; tape_exec(1);
     print("M68000 COMPILE OK! Code: "); print_int((int32_t)comp_pc); print(" bytes -> "); print(out_name); print("\n");
 }

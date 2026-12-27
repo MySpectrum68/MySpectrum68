@@ -127,15 +127,23 @@ void spr_clear_all(void) {
     for (int i = 0; i < 512; i++) SPR_REGS[i] = 0;
 }
 
+static uint8_t spr_col(char ch) {
+    if (ch >= '0' && ch <= '9') return (uint8_t)(ch - '0');
+    if (ch >= 'A' && ch <= 'F') return (uint8_t)(ch - 'A' + 10);
+    return 0;
+}
+
 void init_sprites(void) {
     spr_clear_all();
     for (int p = 0; p < 6; p++) {
-        uint8_t *dst = SPR_BANK + p * 256;
+        /* OAM pattern memory is packed 4bpp: two pixels per byte, high nibble
+         * is the even X column, 128 bytes per 16x16 pattern. */
+        uint8_t *dst = SPR_BANK + p * 128;
         for (int y = 0; y < 16; y++) {
-            for (int x = 0; x < 16; x++) {
-                char ch = rom_sprites[p][y][x];
-                uint8_t c = 0; if (ch >= 49 && ch <= 57) c = ch - 48; else if (ch >= 65 && ch <= 70) c = ch - 55;
-                dst[y * 16 + x] = c;
+            for (int bx = 0; bx < 8; bx++) {
+                uint8_t hi = spr_col(rom_sprites[p][y][bx * 2]);
+                uint8_t lo = spr_col(rom_sprites[p][y][bx * 2 + 1]);
+                dst[y * 8 + bx] = (uint8_t)((hi << 4) | lo);
             }
         }
     }

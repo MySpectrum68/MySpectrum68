@@ -1,486 +1,703 @@
-#ifndef SMB_H
-#define SMB_H
+#ifndef ROM_SMB_H
+#define ROM_SMB_H
+
 #include <stdint.h>
-#include "video.h"
-#include "data.h"
-#include "mouse.h"
-#include "smb_chr.h"
-#include "smb_levels.h"
-#define SMB_PAD    (*(volatile uint8_t  *)0xF00902)
-#define SMB_PAT    ((volatile uint8_t   *)0x1E0000)
-#define SMB_OAM    ((volatile uint8_t   *)0xF00500)
-#define SMB_PRE_BG 0x200000UL
-#define SMB_COLS   212
-#define SMB_ROWS   15
-#define SMB_W      (SMB_COLS * 32)
-static int smb_muted = 0;
-static uint8_t smb_map[SMB_ROWS][SMB_COLS];
-static void smb_snd_off(void) {
-    *(volatile uint8_t *)0xF00708 = 0;
-    for (int r = 0; r < 14; r++) *(volatile uint8_t *)(0xF00710 + r) = 0;
+#include "../mario/smb_colors.h"
+#include "../mario/smb_anim.h"
+#include "../mario/smb_physics.h"
+#include "../mario/smb_level_parser.h"
+#include "../mario/smb_music_lib.h"
+
+#define SMB_VRAM         ((volatile uint8_t *)0x120000)
+#define SMB_OAM_PAT      ((volatile uint8_t *)0x1E0000)
+#define SMB_OAM_REG      ((volatile uint16_t *)0xF00500)
+#define SMB_PAL_REG      ((volatile uint32_t *)0xF00100)
+#define SMB_SCROLL_X     (*(volatile uint16_t *)0xF00008)
+#define SMB_TEXT_MODE    (*(volatile uint16_t *)0xF00006)
+#define SMB_TEXT_RAM     ((volatile uint16_t *)0xF10000)
+#define SMB_FRAME_CNT    (*(volatile uint32_t *)0xF0000C)
+#define SMB_JOY1         (*(volatile uint16_t *)0xF00930)
+#define SMB_PAD_HOLD     (*(volatile uint8_t *)0xF00902)
+#define SMB_KBD_LAST     (*(volatile uint8_t *)0xF00900)
+
+#define SMB_MAX_ENT      28
+#define SMB_ENT_FIREBALL 20
+#define SMB_ENT_POPCOIN  21
+
+typedef struct {
+    uint8_t active;
+    uint8_t type;
+    uint8_t state;
+    uint8_t dir;
+    int32_t x;
+    int32_t y;
+    int32_t vx;
+    int32_t vy;
+    uint16_t timer;
+} SMBEntity;
+
+static SMBEntity smb_ents[SMB_MAX_ENT];
+static uint32_t smb_score = 0;
+static uint32_t smb_top_score = 0;
+static uint8_t smb_coins = 0;
+static uint8_t smb_lives = 3;
+static uint8_t smb_stage = 0;
+static uint16_t smb_time_left = 400;
+
+static void smb_wait_vblank(void) {
+    uint32_t t = SMB_FRAME_CNT;
+    volatile uint32_t guard = 0;
+    while (SMB_FRAME_CNT == t && guard < 150000UL) guard++;
 }
-static void smb_sfx(uint16_t p1, uint16_t p2, uint8_t vol, int dur) {
-    if (smb_muted) return;
-    if (vol > 6) vol = 6;
-    *(volatile uint8_t *)(0xF00710 + 7) = 0x3E;
-    for (int s = 0; s < 4; s++) {
-        uint16_t p = p1 + ((int)(p2 - p1) * s) / 3;
-        *(volatile uint8_t *)(0xF00710 + 0) = p & 0xFF;
-        *(volatile uint8_t *)(0xF00710 + 1) = (p >> 8) & 0x0F;
-        *(volatile uint8_t *)(0xF00710 + 8) = vol;
-        for (volatile int d = 0; d < dur * 130; d++) {}
+
+static void smb_sfx(uint16_t div, uint16_t ms) {
+    if (!smb_sound_on) return;
+    SMB_SND_FREQ = div;
+    SMB_SND_CTRL = 1;
+    for (volatile uint32_t i = 0; i < (uint32_t)ms * 800UL; i++) {}
+    SMB_SND_CTRL = 0;
+}
+
+static void smb_load_palette(uint8_t theme, uint8_t fire_power) {
+    if (theme > 3) theme = 1;
+    for (uint8_t i = 0; i < 16; i++) SMB_PAL_REG[i] = smb_world_palettes[theme][i];
+    if (fire_power) {
+        SMB_PAL_REG[3] = smb_fire_mario_colors[0];
+        SMB_PAL_REG[5] = smb_fire_mario_colors[1];
     }
-    *(volatile uint8_t *)(0xF00710 + 8) = 0;
 }
-static void smb_dma_fill(uint32_t dst, uint32_t len, uint8_t val) {
-    *(volatile uint32_t *)0xF00014 = dst; *(volatile uint32_t *)0xF00018 = len;
-    *(volatile uint8_t  *)0xF0001C = val; *(volatile uint8_t  *)0xF0001F = 1;
+
+static void smb_upload_patterns(void) {
+    volatile uint16_t *dst16 = (volatile uint16_t *)0x1E0000;
+    for (uint16_t p = 0; p < SMB_OAM_PAT_COUNT; p++) {
+        uint32_t base = (uint32_t)p * 128U;
+        for (uint16_t w = 0; w < 128; w++) {
+            uint8_t hi = smb_oam_patterns[p][w * 2];
+            uint8_t lo = smb_oam_patterns[p][w * 2 + 1];
+            if (p == SMB_SPR_GOOMBA_1 || p == SMB_SPR_GOOMBA_FLAT) {
+                hi = (hi == 1) ? 5 : ((hi == 5) ? 1 : hi);
+                lo = (lo == 1) ? 5 : ((lo == 5) ? 1 : lo);
+            }
+            dst16[base + w] = ((uint16_t)hi << 8) | lo;
+        }
+    }
 }
-static void smb_set_nes_palette(int underground) {
-    volatile uint32_t *pal = (volatile uint32_t *)0xF00100;
-    pal[0]  = underground ? 0x00000000 : 0x007488FF; // ⫮ ᨫ쪮    ⠫
-    pal[1]  = 0x00E42800; // મ- (ਮ)
-    pal[2]  = 0x00783400; // 񬭮-筥 ( ਮ  ﯪ 㬡)
-    pal[3]  = 0x00FCA044; // ᨪ ( ਮ)
-    pal[4]  = underground ? 0x006888FC : 0x00FFFFFF; // 饭 ࠭-筥 (, ௨, ⮩ )
-    pal[5]  = underground ? 0x000070EC : 0x00C84C0C; //      ஬  ( ஧!)
-    pal[6]  = 0x00000000; //  
-    pal[7]  = 0x0000A800; // 饭  (宫  )
-    pal[8]  = 0x0080E810; // ⫮- ( )
-    pal[9]  = 0x00E89C20; // - ( [?])
-    pal[10] = 0x00FFFFFF; // ᭥ 
-    pal[11] = 0x005878F8; //  
-    pal[12] = 0x0090F018; // મ-ᠫ⮢ 
-    pal[13] = 0x00C8FF40; //   ⮢
-    pal[14] = 0x00FFFFFF; //      㬡
-    pal[15] = 0x00FFFFFF; //   ( ਮ)
+
+static void smb_clear_oam(void) {
+    for (uint16_t i = 0; i < 63; i++) {
+        SMB_OAM_REG[i * 4 + 0] = 0;
+        SMB_OAM_REG[i * 4 + 1] = 0;
+        SMB_OAM_REG[i * 4 + 2] = 0;
+        SMB_OAM_REG[i * 4 + 3] = 0;
+    }
 }
-static void smb_restore_palette(void) {
-    volatile uint32_t *pal = (volatile uint32_t *)0xF00100;
-    const uint32_t def[16] = {
-        0x00000000,0x000000D7,0x00D70000,0x00D700D7,0x0000D700,0x0000D7D7,0x00D7D700,0x00D7D7D7,
-        0x00555555,0x000000FF,0x00FF0000,0x00FF00FF,0x0000FF00,0x0000FFFF,0x00FFFF00,0x00FFFFFF
-    };
-    for (int i = 0; i < 16; i++) pal[i] = def[i];
+
+static void smb_set_oam(uint8_t slot, int16_t x, int16_t y, uint8_t pat, uint8_t flip_x, uint8_t scale2x) {
+    if (slot >= 63) return;
+    if (x < -32 || x > 640 || y < -32 || y > 480) {
+        SMB_OAM_REG[slot * 4 + 2] = 0;
+        return;
+    }
+    uint8_t attr = 1 | (scale2x ? 2 : 0) | (flip_x ? 4 : 0);
+    SMB_OAM_REG[slot * 4 + 0] = (uint16_t)x;
+    SMB_OAM_REG[slot * 4 + 1] = (uint16_t)y;
+    SMB_OAM_REG[slot * 4 + 2] = ((uint16_t)pat << 8) | attr;
+    SMB_OAM_REG[slot * 4 + 3] = 0;
 }
-static void smb_pack_meta16(int pat, int t_tl, int t_tr, int t_bl, int t_br, const uint8_t c4[4]) {
-    int ids[4] = { t_tl, t_tr, t_bl, t_br };
-    for (int q = 0; q < 4; q++) {
-        int qx = (q & 1) * 8, qy = (q >> 1) * 8;
-        if (ids[q] == 0xFC) {
-            for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) SMB_PAT[pat * 256 + (qy + y) * 16 + (qx + x)] = 0;
+
+static void smb_clear_text(void) {
+    for (uint16_t i = 0; i < 40 * 30; i++) SMB_TEXT_RAM[i] = (0x02 << 8) | ' ';
+}
+
+static void smb_print_text(uint8_t col, uint8_t row, uint8_t fg, const char *s) {
+    if (row >= 30) return;
+    uint16_t idx = (uint16_t)row * 40 + col;
+    while (*s && col < 40) {
+        SMB_TEXT_RAM[idx++] = ((uint16_t)(fg & 0x0F) << 8) | (uint8_t)(*s++);
+        col++;
+    }
+}
+
+static void smb_print_num(uint8_t col, uint8_t row, uint8_t fg, uint32_t val, uint8_t digits) {
+    char buf[12];
+    buf[digits] = 0;
+    for (int i = digits - 1; i >= 0; i--) {
+        buf[i] = '0' + (val % 10U);
+        val /= 10U;
+    }
+    smb_print_text(col, row, fg, buf);
+}
+
+static uint8_t smb_tile_to_pat(uint8_t t, uint8_t anim_phase) {
+    switch (t) {
+        case SMB_T_GROUND:    return SMB_BG_GROUND;
+        case SMB_T_BRICK:     return SMB_BG_BRICK;
+        case SMB_T_QBLOCK:
+        case SMB_T_QBLOCK_PU: return smb_anim_qblock_pulse[anim_phase & 3];
+        case SMB_T_USED:      return SMB_BG_USED;
+        case SMB_T_HARD:      return SMB_BG_HARD;
+        case SMB_T_PIPE_TL:   return SMB_BG_PIPE_TL;
+        case SMB_T_PIPE_TR:   return SMB_BG_PIPE_TR;
+        case SMB_T_PIPE_BL:   return SMB_BG_PIPE_BL;
+        case SMB_T_PIPE_BR:   return SMB_BG_PIPE_BR;
+        case SMB_T_FLAG_POLE: return SMB_BG_FLAG_POLE;
+        case SMB_T_FLAG_TOP:  return SMB_BG_FLAG_TOP;
+        case SMB_T_COIN:      return SMB_BG_COIN;
+        case SMB_T_CASTLE:    return SMB_BG_CASTLE;
+        case SMB_T_CLOUD_L:   return SMB_BG_CLOUD_L;
+        case SMB_T_CLOUD_M:   return SMB_BG_CLOUD_M;
+        case SMB_T_CLOUD_R:   return SMB_BG_CLOUD_R;
+        case SMB_T_BUSH_L:    return SMB_BG_BUSH_L;
+        case SMB_T_BUSH_M:    return SMB_BG_BUSH_M;
+        case SMB_T_BUSH_R:    return SMB_BG_BUSH_R;
+        case SMB_T_HILL:      return SMB_BG_HILL;
+        default:              return SMB_BG_EMPTY;
+    }
+}
+
+static void smb_draw_scenery32(uint16_t vram_x, uint16_t base_y, uint8_t t) {
+    uint8_t c_main = (t >= SMB_T_BUSH_L && t <= SMB_T_BUSH_R) ? 9 : 2;
+    uint8_t c_shad = (t >= SMB_T_BUSH_L && t <= SMB_T_BUSH_R) ? 8 : 12;
+    uint8_t part   = (t == SMB_T_CLOUD_L || t == SMB_T_BUSH_L) ? 0 :
+                     ((t == SMB_T_CLOUD_R || t == SMB_T_BUSH_R) ? 2 : 1);
+
+    for (uint8_t py = 0; py < 32; py++) {
+        volatile uint8_t *dst = SMB_VRAM + (uint32_t)(base_y + py) * 640U + vram_x;
+        for (uint8_t px = 0; px < 32; px++) {
+            uint8_t col = 0;
+            if (t == SMB_T_HILL) {
+                int16_t dx = (px < 16) ? (15 - px) : (px - 16);
+                if (py >= dx * 2) {
+                    col = (py <= dx * 2 + 2) ? 1 : 8;
+                    if (py > dx * 2 + 5 && ((px + py) & 7) == 0) col = 9;
+                }
+            } else if (py >= 8 && py < 30) {
+                int16_t lx = 0, rx = 31;
+                int16_t dy = (py < 18) ? (18 - py) : (py - 22);
+                if (dy < 0) dy = 0;
+                if (part == 0) lx = 6 + dy;
+                if (part == 2) rx = 25 - dy;
+                if (px >= lx && px <= rx) {
+                    if (py <= 9 || py >= 28 || (part == 0 && px <= lx + 1) || (part == 2 && px >= rx - 1)) col = 1;
+                    else if (py >= 24) col = c_shad;
+                    else col = c_main;
+                }
+            }
+            dst[px] = col;
+        }
+    }
+}
+
+static void smb_draw_col32(uint16_t world_col, uint8_t anim_phase) {
+    if (world_col >= smb_level_cols) return;
+    uint16_t vram_x = (uint16_t)((world_col * 32U) % 640U);
+    for (uint8_t row = 0; row < SMB_ROWS; row++) {
+        uint8_t t = smb_grid[world_col][row];
+        uint16_t base_y = (uint16_t)row * 32U;
+        if (t >= SMB_T_CLOUD_L && t <= SMB_T_HILL) {
+            smb_draw_scenery32(vram_x, base_y, t);
             continue;
         }
-        const uint8_t *chr = smb_chr[ids[q] & 511];
-        for (int y = 0; y < 8; y++)
-            for (int x = 0; x < 8; x++)
-                SMB_PAT[pat * 256 + (qy + y) * 16 + (qx + x)] = c4[chr[y * 8 + x] & 3];
-    }
-}
-static void smb_pack_mt_nes(int pat, int tl, int bl, int tr, int br, const uint8_t c4[4]) {
-    smb_pack_meta16(pat, 256 + tl, 256 + tr, 256 + bl, 256 + br, c4);
-}
-static void smb_build_rom_graphics(void) {
-    static const uint8_t p_mario[4]  = { 0, 1, 3, 2 };
-    static const uint8_t p_bush[4]   = { 0, 12, 13, 6 };
-    static const uint8_t p_fire_m[4] = { 0, 15, 1, 3 };
-    static const uint8_t p_goomba[4] = { 0, 13, 6, 12 };
-    static const uint8_t p_koopa[4]  = { 0, 7, 3, 6 };
-    static const uint8_t p_green[4]  = { 0, 7, 8, 6 };
-    static const uint8_t p_gold[4]   = { 0, 9, 4, 6 };
-    static const uint8_t p_mushroom[4] = { 0, 1, 4, 6 };
-    static const uint8_t p_brick[4]  = { 6, 4, 5, 6 };
-    static const uint8_t p_pipe[4]   = { 0, 7, 8, 6 };
-    static const uint8_t p_cloud[4]  = { 0, 10, 6, 4 };
-    //  ਮ (0..3): ⮨, 蠣 1, 蠣 2, 릮
-    smb_pack_meta16(0, 0x32, 0x33, 0x34, 0x35, p_mario); // Gfx[00] ⮨
-    smb_pack_meta16(1, 0x36, 0x37, 0x38, 0x39, p_mario); // Gfx[02]  1
-    smb_pack_meta16(2, 0x3A, 0x37, 0x3B, 0x3C, p_mario); // Gfx[04]  2
-    smb_pack_meta16(3, 0x3D, 0x3E, 0x3F, 0x40, p_mario); // Gfx[06]  3
-    smb_pack_meta16(56, 0x32, 0x41, 0x42, 0x43, p_mario); // Gfx[08] 릮!
-    smb_pack_meta16(57, 0x32, 0x33, 0x44, 0x45, p_mario); // Gfx[10] ମ (Skid)!
-    // 㯥-ਮ  (4)   (5..7), ᥤ (8)
-    smb_pack_meta16(4, 0x00, 0x01, 0x02, 0x03, p_mario);
-    smb_pack_meta16(5, 0x04, 0x05, 0x06, 0x07, p_mario);
-    smb_pack_meta16(6, 0x08, 0x09, 0x0A, 0x0B, p_mario);
-    smb_pack_meta16(7, 0x1C, 0x1D, 0x1E, 0x1F, p_mario);
-    smb_pack_meta16(8, 0x2C, 0x2D, 0x2E, 0x2F, p_mario);
-    //  ਮ (9..13)
-    smb_pack_meta16(9,  0x00, 0x01, 0x02, 0x03, p_fire_m);
-    smb_pack_meta16(10, 0x04, 0x05, 0x06, 0x07, p_fire_m);
-    smb_pack_meta16(11, 0x08, 0x09, 0x0A, 0x0B, p_fire_m);
-    smb_pack_meta16(12, 0x1C, 0x1D, 0x1E, 0x1F, p_fire_m);
-    smb_pack_meta16(13, 0x2C, 0x2D, 0x2E, 0x2F, p_fire_m);
-    // ࠣ  : 㬡 (38..40), ਡ (41), ⮪ (42), ⪠ (43), 㯠 / (44..46),  (47), .  (48)
-    { static const uint8_t pg_top[4] = { 0, 14, 6, 2 }, pg_mid[4] = { 0, 14, 14, 2 }, pg_bot[4] = { 0, 14, 14, 6 };
-      for (int q = 0; q < 4; q++) {
-          int qx = (q & 1) * 8, qy = (q >> 1) * 8;
-          const uint8_t *chr = smb_chr[0x70 + q];
-          for (int y = 0; y < 8; y++) {
-              const uint8_t *pq = (q < 2) ? pg_top : ((y < 2) ? pg_mid : pg_bot);
-              for (int x = 0; x < 8; x++)
-                  SMB_PAT[38 * 256 + (qy + y) * 16 + (qx + x)] = pq[chr[y * 8 + x] & 3];
-          }
-      } }
-    smb_pack_meta16(39, 0x70, 0x71, 0x73, 0x72, p_goomba);
-    for (int i = 0; i < 256; i++) SMB_PAT[40 * 256 + i] = 0;
-    for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) {
-        uint8_t raw = smb_chr[0x75][y * 8 + x] & 3;
-        uint8_t c = (raw == 0) ? 0 : ((raw == 1) ? 14 : ((raw == 2) ? 6 : 2));
-        SMB_PAT[40 * 256 + (y + 8) * 16 + x] = c;
-        SMB_PAT[40 * 256 + (y + 8) * 16 + (15 - x)] = c;
-    }
-    smb_pack_meta16(41, 0x76, 0x77, 0x78, 0x79, p_mushroom);  // 㯥-ਡ
-    for (int q = 0; q < 4; q++) {
-        int qx = (q & 1) * 8, qy = (q >> 1) * 8;
-        const uint8_t *chr = smb_chr[(0x7A + q) & 511];
-        const uint8_t *pal_q = (q < 2) ? p_fire_m : p_green;
-        for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++)
-            SMB_PAT[42 * 256 + (qy + y) * 16 + (qx + x)] = pal_q[chr[y * 8 + x] & 3];
-    } //  ⮪
-    for (int i = 0; i < 256; i++) SMB_PAT[43 * 256 + i] = 0;
-    for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) {
-        static const uint8_t c_coin[4] = { 0, 9, 14, 9 }; uint8_t c = c_coin[smb_chr[0x60][y * 8 + x] & 3];
-        SMB_PAT[43 * 256 + y * 16 + (x + 4)] = c;
-        SMB_PAT[43 * 256 + (15 - y) * 16 + (x + 4)] = c;
-    }
-    // 㯠 㯠:  (0xFC, 0xFC, 0xA0, 0xA1) + ⥫  1 (0xA2, 0xA3, 0xA4, 0xA5)   2 (0xA6, 0xA7, 0xA8, 0xA9)
-    smb_pack_meta16(44, 0xFC, 0xFC, 0xFC, 0xA0, p_koopa);
-    smb_pack_meta16(45, 0xA1, 0xA2, 0xA3, 0xA4, p_koopa);
-    smb_pack_meta16(46, 0xFC, 0xFC, 0xFC, 0xA5, p_koopa);
-    smb_pack_meta16(47, 0xA6, 0xA7, 0xA8, 0xA9, p_koopa);
-    smb_pack_meta16(50, 0xAA, 0xAB, 0xAC, 0xAD, p_koopa);
-    smb_pack_meta16(48, 0x64, 0x65, 0x66, 0x67, p_fire_m);
-    for (int i = 0; i < 256; i++) SMB_PAT[49 * 256 + i] = 0;
-    { static const uint8_t p_sh[4] = { 0, 4, 5, 4 };
-      for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++)
-          SMB_PAT[49 * 256 + y * 16 + x] = p_sh[smb_chr[0x84][y * 8 + x] & 3]; }
-    //  ⠩ (16..36)  MetatileTable PRG-ROM:
-    static const uint8_t p_brk_exact[4] = { 0, 4, 5, 6 };
-    smb_pack_meta16(16, 256+0xB4, 256+0xB5, 256+0xB6, 256+0xB7, p_brick);
-    smb_pack_meta16(17, 256+0x45, 256+0x45, 256+0x47, 256+0x47, p_brk_exact);
-    smb_pack_meta16(18, 256+0x53, 256+0x54, 256+0x55, 256+0x56, p_gold);
-    smb_pack_meta16(19, 256+0x57, 256+0x58, 256+0x59, 256+0x5A, p_brk_exact);
-    smb_pack_mt_nes(20, 0x60, 0x64, 0x61, 0x65, p_pipe);
-    smb_pack_mt_nes(32, 0x62, 0x66, 0x63, 0x67, p_pipe);
-    smb_pack_mt_nes(21, 0x68, 0x68, 0x69, 0x69, p_pipe);
-    smb_pack_mt_nes(33, 0x26, 0x26, 0x6A, 0x6A, p_pipe);
-    smb_pack_meta16(22, 256+0xAB, 256+0xAC, 256+0xAD, 256+0xAE, p_brick);
-    smb_pack_mt_nes(23, 0x24, 0x24, 0x24, 0x35, p_cloud);
-    smb_pack_mt_nes(34, 0x36, 0x25, 0x37, 0x25, p_cloud);
-    smb_pack_mt_nes(24, 0x24, 0x38, 0x24, 0x24, p_cloud);
-    smb_pack_mt_nes(25, 0x24, 0x24, 0x24, 0x35, p_bush);
-    smb_pack_mt_nes(35, 0x36, 0x25, 0x37, 0x25, p_bush);
-    smb_pack_mt_nes(31, 0x24, 0x38, 0x24, 0x24, p_bush);
-    smb_pack_mt_nes(26, 0x24, 0x30, 0x30, 0x26, p_green);
-    smb_pack_mt_nes(30, 0x24, 0x31, 0x24, 0x32, p_green);
-    smb_pack_mt_nes(29, 0x33, 0x26, 0x24, 0x33, p_green);
-    smb_pack_mt_nes(36, 0x26, 0x26, 0x34, 0x26, p_green);
-    smb_pack_meta16(27, 256+0x9B, 256+0x9C, 256+0xA0, 256+0xA1, p_brick);
-    smb_pack_meta16(28, 256+0x24, 256+0x2F, 256+0x24, 256+0x2F, p_green);
-}
-static void smb_spr_set(int slot, int x, int y, uint8_t pat, uint8_t attr) {
-    volatile uint16_t *w = (volatile uint16_t *)(SMB_OAM + slot * 8);
-    if (x < -32 || x > 640 || y < 0 || y > 479 || attr == 0) {
-        if (w[2] != 0) w[2] = 0;
-        return;
-    }
-    uint16_t wx = (uint16_t)x, wy = (uint16_t)y, wa = (uint16_t)(((uint16_t)pat << 8) | attr);
-    if (w[0] != wx) w[0] = wx;
-    if (w[1] != wy) w[1] = wy;
-    if (w[2] != wa) w[2] = wa;
-}
-static void smb_spr_clear(void) {
-    for (int i = 0; i < 64; i++) { SMB_OAM[i * 8 + 5] = 0; SMB_OAM[i * 8 + 6] = 0; }
-}
-static void smb_draw_tile32_to_prebg(int col, int row, uint8_t tile_id) {
-    uint8_t *base = (uint8_t *)SMB_PRE_BG + (uint32_t)(row * 32) * SMB_W + col * 32;
-    if (tile_id == 0) {
-        for (int dy = 0; dy < 32; dy++) {
-            uint8_t *d = base + (uint32_t)dy * SMB_W;
-            for (int dx = 0; dx < 32; dx++) d[dx] = 0;
-        }
-        return;
-    }
-    const volatile uint8_t *tp = SMB_PAT + (15 + tile_id) * 256;
-    for (int dy = 0; dy < 32; dy++) {
-        uint8_t *d = base + (uint32_t)dy * SMB_W;
-        const volatile uint8_t *sr = tp + (dy >> 1) * 16;
-        for (int dx = 0; dx < 32; dx++) d[dx] = sr[dx >> 1];
-    }
-}
-static int smb_cur_stage = 0; // 0=1-1, 1=1-2, 2=1-3, 3=1-4
-static void smb_build_level(int under) {
-    if (!under) {
-        for (int r = 0; r < SMB_ROWS; r++)
-            for (int c = 0; c < SMB_COLS; c++) {
-                smb_map[r][c] = smb_worlds[smb_cur_stage & 3][r][c];
-                smb_draw_tile32_to_prebg(c, r, smb_map[r][c]);
-            }
-        return;
-    }
-    for (int r = 0; r < SMB_ROWS; r++) for (int c = 0; c < SMB_COLS; c++) smb_map[r][c] = 0;
-    if (under) {
-        for (int c = 0; c < 20; c++) { smb_map[13][c] = 1; smb_map[14][c] = 1; }
-        for (int r = 0; r < 13; r++) { smb_map[r][0] = 2; smb_map[r][19] = 2; }
-        for (int c = 4; c <= 10; c++) smb_map[2][c] = 2;
-        for (int c = 4; c <= 10; c++) for (int r = 10; r <= 12; r++) smb_map[r][c] = 2;
-        smb_map[11][17] = 5; smb_map[11][18] = 17;
-        smb_map[12][17] = 6; smb_map[12][18] = 18;
-        for (int r = 0; r < SMB_ROWS; r++) for (int c = 0; c < 20; c++) smb_draw_tile32_to_prebg(c, r, smb_map[r][c]);
-        return;
-    }
-}
-static int smb_solid(uint8_t t) { return ((t >= 1 && t <= 7) || t == 17 || t == 18); }
-static int smb_chr_glyph(char c) {
-    if (c >= '0' && c <= '9') return 256 + (c - '0');
-    if (c >= 'A' && c <= 'Z') return 256 + 10 + (c - 'A');
-    if (c == '-') return 256 + 0x28;
-    if (c == '*') return 256 + 0x29;
-    return -1;
-}
-static void smb_puts(int x, int y, const char *s, uint8_t fg) {
-    for (int i = 0; s[i] && x + i * 16 < 624; i++) {
-        int g = smb_chr_glyph(s[i]);
-        if (g < 0) continue;
-        const uint8_t *chr = smb_chr[g];
-        for (int dy = 0; dy < 16; dy++) {
-            uint8_t *dst = vram + (y + dy) * 640 + x + i * 16;
-            const uint8_t *row = chr + (dy >> 1) * 8;
-            for (int dx = 0; dx < 16; dx++) {
-                uint8_t px = row[dx >> 1];
-                if (px) dst[dx] = (px == 3) ? 6 : fg;
-            }
+        uint8_t pat = smb_tile_to_pat(t, anim_phase);
+        const uint8_t *src = smb_bg_tiles32[pat];
+        for (uint8_t py = 0; py < 32; py++) {
+            volatile uint8_t *dst = SMB_VRAM + (uint32_t)(base_y + py) * 640U + vram_x;
+            const uint8_t *srow = src + (uint16_t)py * 32U;
+            for (uint8_t px = 0; px < 32; px++) dst[px] = srow[px];
         }
     }
 }
-typedef struct { int x, y, vx, vy, type, state, timer; } SmbEnt;
-void run_smb(void) {
-    uint16_t saved_tmode = TEXT_MODE; TEXT_MODE = 0;
-    int saved_fmode = fmode; fmode = 1; mouse_show(0);
-    *(volatile uint16_t *)0xF00020 = 0; *(volatile uint16_t *)0xF00022 = 0; *(volatile uint16_t *)0xF00024 = 640;
-    *(volatile uint32_t *)0xF00000 = 0x120000;
-    smb_set_nes_palette(smb_cur_stage == 1 || smb_cur_stage == 3); smb_build_rom_graphics(); smb_build_level(0); smb_spr_clear(); smb_dma_fill(0x120000, 640 * 480, 0); smb_dma_fill(0x160000, 640 * 480, 0);
-    SmbEnt ents[24] = {
-        {22*32, 12*32, -2, 0, 1, 1, 0}, {40*32, 12*32, -2, 0, 1, 1, 0},
-        {51*32, 12*32, -2, 0, 1, 1, 0}, {53*32, 12*32, -2, 0, 1, 1, 0},
-        {80*32,  4*32, -2, 0, 1, 1, 0}, {82*32,  4*32, -2, 0, 1, 1, 0},
-        {97*32, 12*32, -2, 0, 1, 1, 0}, {99*32, 12*32, -2, 0, 1, 1, 0},
-        {107*32,11*32, -2, 0, 5, 1, 0},
-        {114*32,12*32, -2, 0, 1, 1, 0}, {116*32,12*32, -2, 0, 1, 1, 0},
-        {124*32,12*32, -2, 0, 1, 1, 0}, {126*32,12*32, -2, 0, 1, 1, 0},
-        {174*32,12*32, -2, 0, 1, 1, 0}, {176*32,12*32, -2, 0, 1, 1, 0}
-    };
-    uint32_t page = 0x120000;
-    int dirty_bg = 1;
-    int mx = 3 * 32, my = 12 * 32, vx = 0, vy = 0, on_g = 1, dir = 1, jump_hold = 0;
-    int cam = 0, coins = 0, score = 0, power = 0, duck = 0, invuln = 0, under = 0, tick = 0, wf = 0;
+
+static void smb_draw_hud(void) {
+    smb_print_text(3,  1, 2, "MARIO");
+    smb_print_num (3,  2, 2, smb_score, 6);
+    smb_print_text(13, 2, 10, "o");
+    smb_print_text(14, 2, 2, "x");
+    smb_print_num (15, 2, 2, smb_coins, 2);
+    smb_print_text(22, 1, 2, "WORLD");
+    char wbuf[4] = { (char)('1' + (smb_stage >> 2)), '-', (char)('1' + (smb_stage & 3)), 0 };
+    smb_print_text(23, 2, 2, wbuf);
+    smb_print_text(32, 1, 2, "TIME");
+    smb_print_num (33, 2, 2, smb_time_left, 3);
+}
+
+static uint8_t smb_is_solid(int32_t wx, int32_t wy) {
+    if (wy < 0 || wy >= 480) return 0;
+    if (wx < 0) return 1;
+    uint16_t col = (uint16_t)(wx >> 5);
+    uint8_t row = (uint8_t)(wy >> 5);
+    if (col >= smb_level_cols || row >= SMB_ROWS) return 0;
+    uint8_t t = smb_grid[col][row];
+    return (t != SMB_T_EMPTY && t < SMB_T_CASTLE && t != SMB_T_FLAG_POLE && t != SMB_T_FLAG_TOP);
+}
+
+static void smb_spawn_bonus(uint8_t type, int32_t wx, int32_t wy, int32_t vx, int32_t vy, uint8_t state) {
+    for (uint8_t i = 0; i < SMB_MAX_ENT; i++) {
+        if (!smb_ents[i].active) {
+            smb_ents[i].active = 1;
+            smb_ents[i].type = type;
+            smb_ents[i].state = state;
+            smb_ents[i].dir = (vx < 0) ? 1 : 0;
+            smb_ents[i].x = wx;
+            smb_ents[i].y = wy;
+            smb_ents[i].vx = vx;
+            smb_ents[i].vy = vy;
+            smb_ents[i].timer = 0;
+            return;
+        }
+    }
+}
+
+static uint8_t smb_title_menu(void) {
+    uint8_t sel = 0;
+    smb_parse_level(0);
+    smb_load_palette(SMB_THEME_OVERWORLD, 0);
+    SMB_SCROLL_X = 0;
+    for (uint16_t c = 0; c < 20; c++) smb_draw_col32(c, 0);
+
+    /* Рисуем оригинальную кирпичную вывеску SUPER MARIO BROS. в VRAM (X=112..527, Y=64..175) */
+    for (uint16_t y = 64; y < 176; y++) {
+        for (uint16_t x = 112; x < 528; x++) {
+            uint8_t col = 6; /* Терракотово-коричневый фон вывески */
+            if (y < 68 || x < 116) col = 7; /* Светлая верхняя/левая фаска */
+            else if (y >= 170 || x >= 522) col = 1; /* Чёрная тень */
+            SMB_VRAM[(uint32_t)y * 640U + x] = col;
+        }
+    }
+    /* Угловые заклёпки рамки вывески */
+    for (uint8_t dy = 0; dy < 6; dy++) {
+        for (uint8_t dx = 0; dx < 6; dx++) {
+            SMB_VRAM[(uint32_t)(72 + dy) * 640U + 120 + dx] = 1;
+            SMB_VRAM[(uint32_t)(72 + dy) * 640U + 512 + dx] = 1;
+            SMB_VRAM[(uint32_t)(160 + dy) * 640U + 120 + dx] = 1;
+            SMB_VRAM[(uint32_t)(160 + dy) * 640U + 512 + dx] = 1;
+        }
+    }
+
+    smb_clear_oam();
+    smb_set_oam(0, 96, 384, SMB_SPR_MARIO_STAND, 0, 1);
+
+    SMB_TEXT_MODE = 7;
     while (1) {
-        tick++;
-        if (invuln > 0) invuln--;
-        if (!under) {
-            int target_cam = mx - 240;
-            if (target_cam > cam) cam = target_cam;
-            if (cam > SMB_W - 640) cam = SMB_W - 640;
-        } else cam = 0;
-        BORDER_COLOR = 0;
-        vram = (uint8_t *)page;
-        for (int y = 0; y < 480; y++) {
-            *(volatile uint32_t *)0xF00010 = SMB_PRE_BG + (uint32_t)y * SMB_W + cam;
-            *(volatile uint32_t *)0xF00014 = page + (uint32_t)y * 640;
-            *(volatile uint32_t *)0xF00018 = 640;
-            *(volatile uint8_t  *)0xF0001F = 2;
+        smb_clear_text();
+        smb_draw_hud();
+
+        /* Текст внутри вывески и ©1985 NINTENDO */
+        smb_print_text(13, 5, 7, "SUPER");
+        smb_print_text(13, 7, 7, "MARIO BROS.");
+        smb_print_text(17, 11, 7, "(C)1985 NINTENDO");
+
+        /* Классические пункты выбора с иконкой гриба OAM вместо '>' */
+        smb_print_text(13, 14, 2, "1 PLAYER GAME");
+        char st_line[24] = "WORLD SELECT <1-1>";
+        st_line[14] = '1' + (smb_stage >> 2);
+        st_line[16] = '1' + (smb_stage & 3);
+        smb_print_text(13, 16, 2, st_line);
+
+        smb_print_text(13, 19, 2, "TOP- ");
+        smb_print_num (18, 19, 2, smb_top_score, 6);
+
+        /* Позиция гриба-курсора напротив выбранной строки (row 14 -> Y=216, row 16 -> Y=248) */
+        smb_set_oam(1, 128, (sel == 0) ? 216 : 248, SMB_SPR_MUSHROOM, 0, 1);
+
+        /* Компактная строка статуса звука внизу */
+        smb_print_text(7, 22, 2, smb_sound_on ? "[M] SOUND:ON  [ESC] EXIT" : "[M] SOUND:OFF [ESC] EXIT");
+
+        uint8_t k = SMB_KBD_LAST;
+        if (k) SMB_KBD_LAST = 0;
+        uint16_t joy = SMB_JOY1;
+
+        if (k == 17 || k == 18 || (joy & 0x0C)) { sel ^= 1; smb_sfx(1800, 12); }
+        else if (sel == 1 && (k == 19 || (joy & 0x02))) { smb_stage = (smb_stage == 0) ? 31 : (smb_stage - 1); smb_sfx(2200, 10); }
+        else if (sel == 1 && (k == 20 || (joy & 0x01))) { smb_stage = (smb_stage + 1) & 31; smb_sfx(2200, 10); }
+        else if (k == 'm' || k == 'M') {
+            smb_sound_on = !smb_sound_on;
+            if (!smb_sound_on) SMB_SND_CTRL = 0;
+            else smb_sfx(1200, 15);
         }
-        char b1[16], b2[16]; int_to_buf(score, b1); int_to_buf(coins, b2);
-        smb_puts(48, 16, "MARIO", 15); smb_puts(48, 34, b1, 15);
-        smb_puts(224, 34, "*0", 14); smb_puts(256, 34, b2, 15);
-        smb_puts(368, 16, "WORLD", 15); char w_str[4] = { '1', '-', under ? 'U' : (char)('1' + smb_cur_stage), 0 }; smb_puts(384, 34, w_str, 15);
-        smb_puts(496, 16, "POWER", 15); smb_puts(496, 34, (power == 2) ? "FIRE" : ((power == 1) ? "SUPER" : "SMALL"), 14);
-        uint8_t flip = (dir < 0) ? 4 : 0;
-        int vis = !(invuln && (tick & 2));
-        smb_spr_set(61, 700, 0, 0, 0);
-        if (!vis) { smb_spr_set(60, 700, 0, 0, 0); }
-        else if (power == 0) {
-            static const uint8_t run3[4] = { 1, 2, 3, 2 };
-            int skidding = (on_g && ((dir < 0 && vx > 2) || (dir > 0 && vx < -2)));
-            uint8_t p = (!on_g && (vy < 0 || vy > 4)) ? 56 : (skidding ? 57 : ((vx == 0) ? 0 : run3[wf & 3]));
-            smb_spr_set(60, mx - cam, my, p, 3 | flip);
-            smb_spr_set(61, 700, 0, 0, 0);
-        } else {
-            uint8_t base = (power == 2) ? 9 : 4;
-            if (duck) {
-                smb_spr_set(60, mx - cam, my + 32, base + 4, 3 | flip);
-                smb_spr_set(61, 700, 0, 0, 0);
-            } else {
-                uint8_t bot = (!on_g && (vy < 0 || vy > 4)) ? (base + 3) : ((vx == 0) ? (base + 1) : (uint8_t)(base + 1 + (wf & 1)));
-                smb_spr_set(60, mx - cam, my, base, 3 | flip);
-                smb_spr_set(61, mx - cam, my + 32, bot, 3 | flip);
-            }
+        else if (k == 27) return 0;
+        else if (k == 13 || k == ' ' || (joy & 0x30)) {
+            if (sel == 0) smb_stage = 0;
+            smb_sfx(1100, 30);
+            return 1;
         }
-        int sl = 4;
-        for (int i = 0; i < 24 && sl < 62; i++) {
-            if (!ents[i].state) continue;
-            int sx = ents[i].x - cam;
-            if (sx < -32 || sx > 640) continue;
-            int tp = ents[i].type;
-            if (tp == 5 && ents[i].state == 1) {
-                uint8_t f = (ents[i].vx > 0) ? 4 : 0;
-                uint8_t kf = (uint8_t)((tick >> 3) & 1);
-                smb_spr_set(sl++, sx, ents[i].y - 16, 44 + kf * 2, 3 | f);
-                smb_spr_set(sl++, sx, ents[i].y + 16, 45 + kf * 2, 3 | f);
-            } else {
-                uint8_t ep = 38, ea = 3;
-                if (tp == 1) {
-                    if (ents[i].state == 2) ep = 40;
-                    else if ((tick >> 3) & 1) ea = 7;
-                }
-                else if (tp == 2) ep = 41;
-                else if (tp == 3) ep = 43;
-                else if (tp == 4) ep = 42;
-                else if (tp == 5) ep = 50;
-                else if (tp == 6) ep = 48;
-                else if (tp == 7) ep = 49;
-                smb_spr_set(sl++, sx, ents[i].y, ep, ea);
-            }
-        }
-        while (sl < 60) smb_spr_set(sl++, 700, 0, 0, 0);
-        { uint32_t t = *(volatile uint32_t *)0xF00008; while (*(volatile uint32_t *)0xF00008 == t) {} }
-        *(volatile uint32_t *)0xF00000 = page;
-        page = 0x120000;
-        uint8_t k = KEY_IN, pad = SMB_PAD;
-        if (k == 'm' || k == 'M') { smb_muted = !smb_muted; if (smb_muted) smb_snd_off(); }
-        if (k == 27) { smb_spr_clear(); smb_snd_off(); smb_restore_palette(); *(volatile uint32_t *)0xF00000 = 0x120000; vram = (uint8_t *)0x120000; fmode = saved_fmode; mouse_init_cursor(); TEXT_MODE = saved_tmode; mouse_show(1); return; }
-        int left  = (pad & 1) || k == 19 || k == 'a' || k == 'A';
-        int right = (pad & 2) || k == 20 || k == 'd' || k == 'D';
-        int down  = (pad & 8) || k == 18 || k == 's' || k == 'S';
-        int jump  = (pad & 4) || k == 17 || k == 32 || k == 'w' || k == 'W';
-        int fire  = (k == 13 || k == 'z' || k == 'Z' || k == 'x' || k == 'X');
-        duck = (power > 0 && down && on_g);
-        if (!under && down && on_g && mx >= 56 * 32 && mx <= 59 * 32 && my + (power ? 64 : 32) == 9 * 32) {
-            smb_sfx(300, 800, 6, 22); under = 1; smb_set_nes_palette(1); smb_build_level(1); dirty_bg = 1;
-            for (int i = 0; i < 24; i++) ents[i].state = 0;
-            for (int c = 4; c <= 10; c++) {
-                ents[c - 4] = (SmbEnt){c * 32, 5 * 32, 0, 0, 3, 1, 9999};
-                ents[c + 3] = (SmbEnt){c * 32, 8 * 32, 0, 0, 3, 1, 9999};
-            }
-            mx = 2 * 32; my = 2 * 32; vx = 0; vy = 0; continue;
-        }
-        if (under && right && on_g && mx >= 16 * 32 - 8) {
-            smb_sfx(300, 800, 6, 22); under = 0; smb_set_nes_palette(0); smb_build_level(0);
-            for (int i = 0; i < 24; i++) ents[i].state = 0;
-            mx = 163 * 32; my = (power ? 9 : 10) * 32; cam = 158 * 32; vx = 0; vy = 0; continue;
-        }
-        if (fire && power == 2) {
-            int fcnt = 0;
-            for (int i = 0; i < 24; i++) if (ents[i].state && ents[i].type == 6) fcnt++;
-            if (fcnt < 2) for (int i = 0; i < 24; i++) if (!ents[i].state) {
-                ents[i] = (SmbEnt){mx + (dir > 0 ? 24 : -8), my + 16, dir * 11, 4, 6, 1, 90};
-                smb_sfx(220, 480, 6, 8); break;
-            }
-        }
-        if (!duck && left) { dir = -1; if (vx > -9) vx--; }
-        else if (!duck && right) { dir = 1; if (vx < 9) vx++; }
-        else { if (vx > 0) vx--; else if (vx < 0) vx++; }
-        if (jump && on_g) { vy = -17; on_g = 0; jump_hold = 10; smb_sfx(420, 160, 6, 12); }
-        else if (jump && jump_hold > 0 && vy < 0) { vy -= 1; jump_hold--; }
-        else jump_hold = 0;
-        int h_box = (power > 0 && !duck) ? 64 : 32;
-        int y_off = (power > 0 && duck) ? 32 : 0;
-        mx += vx;
-        if (mx < cam) mx = cam;
-        int c_l = (mx + 4) / 32, c_r = (mx + 27) / 32, r_t = (my + y_off + 4) / 32, r_b = (my + y_off + h_box - 4) / 32;
-        if (c_l >= 0 && c_r < SMB_COLS && r_t >= 0 && r_b < SMB_ROWS) {
-            if (vx > 0 && (smb_solid(smb_map[r_t][c_r]) || smb_solid(smb_map[r_b][c_r]))) { mx = c_r * 32 - 28; vx = 0; }
-            if (vx < 0 && (smb_solid(smb_map[r_t][c_l]) || smb_solid(smb_map[r_b][c_l]))) { mx = (c_l + 1) * 32 - 4; vx = 0; }
-        }
-        my += vy; if (vy < 14) vy += 2; on_g = 0;
-        c_l = (mx + 6) / 32; c_r = (mx + 25) / 32; r_t = (my + y_off) / 32; r_b = (my + y_off + h_box - 1) / 32;
-        if (vy < 0 && r_t >= 0 && r_t < SMB_ROWS) {
-            for (int c = c_l; c <= c_r; c++) if (c >= 0 && c < SMB_COLS && smb_solid(smb_map[r_t][c])) {
-                my = (r_t + 1) * 32 - y_off; vy = 2;
-                if (smb_map[r_t][c] == 3) {
-                    smb_map[r_t][c] = 4; smb_draw_tile32_to_prebg(c, r_t, 4); dirty_bg = 1;
-                    if (c == 21 || c == 78 || c == 109) {
-                        int item_t = (power == 0) ? 2 : 4;
-                        for (int e = 0; e < 24; e++) if (!ents[e].state) { ents[e] = (SmbEnt){c*32, (r_t-1)*32, (item_t == 2) ? 3 : 0, 0, item_t, 1, 0}; break; }
-                        smb_sfx(500, 180, 6, 15);
-                    } else {
-                        coins++; score += 200;
-                        for (int e = 0; e < 24; e++) if (!ents[e].state) { ents[e] = (SmbEnt){c*32, (r_t-1)*32, 0, -8, 3, 1, 14}; break; }
-                        smb_sfx(240, 120, 6, 12);
-                    }
-                } else if (smb_map[r_t][c] == 2 && power > 0) {
-                    smb_map[r_t][c] = 0; smb_draw_tile32_to_prebg(c, r_t, 0); dirty_bg = 1; score += 50; smb_sfx(700, 900, 6, 10);
-                    int bvx[4] = {-4, 4, -3, 3}, bvy[4] = {-13, -13, -8, -8}, bx0[4] = {0, 16, 0, 16}, by0[4] = {0, 0, 16, 16};
-                    for (int kb = 0; kb < 4; kb++) for (int e = 0; e < 24; e++) if (!ents[e].state) {
-                        ents[e] = (SmbEnt){c*32 + bx0[kb], r_t*32 + by0[kb], bvx[kb], bvy[kb], 7, 1, 28}; break;
-                    }
-                } else smb_sfx(600, 750, 5, 8);
-            }
-        } else if (vy >= 0 && r_b >= 0 && r_b < SMB_ROWS) {
-            for (int c = c_l; c <= c_r; c++) if (c >= 0 && c < SMB_COLS && smb_solid(smb_map[r_b][c])) {
-                my = r_b * 32 - y_off - h_box; vy = 0; on_g = 1;
-            }
-        }
-        for (int i = 0; i < 24; i++) {
-            if (!ents[i].state) continue;
-            int tp = ents[i].type;
-            if (tp == 7) { ents[i].x += ents[i].vx; ents[i].y += ents[i].vy; ents[i].vy += 2; if (--ents[i].timer <= 0 || ents[i].y > 480) ents[i].state = 0; continue; }
-            if (tp == 3 && !under) { ents[i].y += ents[i].vy; ents[i].vy++; if (--ents[i].timer <= 0) ents[i].state = 0; continue; }
-            if (ents[i].state == 2) { if (--ents[i].timer <= 0) ents[i].state = 0; continue; }
-            if (!under && (ents[i].x < cam - 64 || ents[i].x > cam + 700)) { if (tp == 6) ents[i].state = 0; continue; }
-            ents[i].x += ents[i].vx;
-            int ec = (ents[i].vx > 0 ? ents[i].x + 28 : ents[i].x + 4) / 32, er = (ents[i].y + 16) / 32;
-            if (ec >= 0 && ec < SMB_COLS && er >= 0 && er < SMB_ROWS && smb_solid(smb_map[er][ec])) {
-                if (tp == 6) { ents[i].state = 0; continue; }
-                ents[i].vx = -ents[i].vx; if (tp == 5 && ents[i].state == 4) smb_sfx(600, 750, 5, 6);
-            }
-            if (tp != 3 && tp != 4) {
-                ents[i].y += ents[i].vy; if (ents[i].vy < 12) ents[i].vy += 2;
-                int fb = (ents[i].y + 31) / 32, fc = (ents[i].x + 16) / 32;
-                if (fc >= 0 && fc < SMB_COLS && fb >= 0 && fb < SMB_ROWS && smb_solid(smb_map[fb][fc])) {
-                    ents[i].y = fb * 32 - 32; ents[i].vy = (tp == 6) ? -9 : 0;
-                }
-            }
-            if (ents[i].y > 480) ents[i].state = 0;
-            if (tp == 6 || (tp == 5 && ents[i].state == 4)) {
-                for (int j = 0; j < 24; j++) if (i != j && ents[j].state == 1 && (ents[j].type == 1 || ents[j].type == 5)) {
-                    int ddx = ents[i].x - ents[j].x; if (ddx < 0) ddx = -ddx; int ddy = ents[i].y - ents[j].y; if (ddy < 0) ddy = -ddy;
-                    if (ddx < 28 && ddy < 28) { ents[j].state = 0; score += 200; smb_sfx(500, 220, 6, 8); if (tp == 6) ents[i].state = 0; }
-                }
-                if (tp == 6) { if (--ents[i].timer <= 0) ents[i].state = 0; continue; }
-            }
-            int dx = ents[i].x - mx; if (dx < 0) dx = -dx;
-            int dy = ents[i].y - (my + y_off + h_box - 32); if (dy < 0) dy = -dy;
-            if (dx < 26 && dy < 28) {
-                if (tp == 3 && under) { ents[i].state = 0; coins++; score += 200; smb_sfx(240, 120, 6, 10); }
-                else if (tp == 2) { ents[i].state = 0; if (power == 0) { power = 1; my -= 32; } score += 1000; smb_sfx(450, 140, 6, 18); }
-                else if (tp == 4) { ents[i].state = 0; if (power == 0) my -= 32; power = 2; score += 1000; smb_sfx(450, 140, 6, 18); }
-                else if (tp == 5 && ents[i].state == 3) { ents[i].state = 4; ents[i].vx = (mx < ents[i].x) ? 10 : -10; score += 400; smb_sfx(500, 220, 6, 10); }
-                else if (vy > 0 && (my + y_off + h_box - vy) <= ents[i].y + 16) {
-                    vy = -12; score += 100; smb_sfx(500, 220, 6, 10);
-                    if (tp == 5) { ents[i].state = 3; ents[i].vx = 0; } else { ents[i].state = 2; ents[i].timer = 16; }
-                } else if (!invuln) {
-                    if (power > 0) { power = 0; invuln = 60; smb_sfx(250, 650, 6, 15); }
-                    else { mx = 3 * 32; my = 12 * 32; vx = 0; vy = 0; cam = 0; smb_sfx(300, 800, 6, 20); }
-                }
-            }
-        }
-        if (!under && ((smb_cur_stage < 3 && mx >= 198 * 32) || (smb_cur_stage == 3 && mx >= 193 * 32))) {
-            smb_sfx(500, 130, 6, 25); score += 5000;
-            smb_cur_stage = (smb_cur_stage + 1) & 3;
-            smb_set_nes_palette(smb_cur_stage == 1 || smb_cur_stage == 3);
-            smb_build_level(0); dirty_bg = 1;
-            mx = 3 * 32; my = (power ? 11 : 12) * 32; cam = 0; vx = 0; vy = 0;
-        }
-        if (k >= '1' && k <= '4') {
-            smb_cur_stage = k - '1'; under = 0;
-            smb_set_nes_palette(smb_cur_stage == 1 || smb_cur_stage == 3);
-            smb_build_level(0); dirty_bg = 1;
-            mx = 3 * 32; my = (power ? 11 : 12) * 32; cam = 0; vx = 0; vy = 0;
-        }
-        if (my > 480) { power = 0; mx = 3 * 32; my = 12 * 32; vx = 0; vy = 0; cam = 0; smb_sfx(300, 800, 6, 20); }
-        if (vx != 0) { if ((tick & 3) == 0) wf++; } else wf = 0;
+        smb_wait_vblank();
     }
 }
+
+static void smb_stage_intro(void) {
+    smb_clear_oam();
+    for (uint32_t i = 0; i < 640UL * 480UL; i++) SMB_VRAM[i] = 1;
+    SMB_SCROLL_X = 0;
+    SMB_TEXT_MODE = 7;
+    smb_clear_text();
+    smb_draw_hud();
+    char wbuf[12] = "WORLD 1-1";
+    wbuf[6] = '1' + (smb_stage >> 2);
+    wbuf[8] = '1' + (smb_stage & 3);
+    smb_print_text(15, 11, 2, wbuf);
+    smb_set_oam(0, 272, 224, SMB_SPR_MARIO_STAND, 0, 1);
+    smb_print_text(19, 15, 2, "x");
+    smb_print_num (21, 15, 2, smb_lives, 2);
+    for (uint8_t f = 0; f < 80; f++) smb_wait_vblank();
+    smb_clear_text();
+}
+
+static void smb_spawn_stage_entities(void) {
+    for (uint8_t i = 0; i < SMB_MAX_ENT; i++) smb_ents[i].active = 0;
+    for (uint16_t i = 0; i < smb_spawn_count; i++) smb_spawns[i].active = 0;
+}
+
+static void smb_check_camera_spawns(int32_t cam_x) {
+    for (uint16_t i = 0; i < smb_spawn_count; i++) {
+        if (smb_spawns[i].active) continue;
+        int32_t sx = (int32_t)smb_spawns[i].x;
+        if (sx >= cam_x + 560 && sx <= cam_x + 672) {
+            smb_spawns[i].active = 1;
+            uint16_t col = (uint16_t)(sx >> 5);
+            uint8_t row = (uint8_t)(smb_spawns[i].y >> 5);
+            if (row < 4) row = 12;
+            while (row < 12 && col < smb_level_cols && smb_grid[col][row + 1] == SMB_T_EMPTY) row++;
+            smb_spawn_bonus(smb_spawns[i].type, sx << 16, (int32_t)(row * 32U) << 16, -SMB_GOOMBA_VX, 0, 0);
+        }
+    }
+}
+
+static void run_smb(void) {
+    uint16_t saved_tmode = SMB_TEXT_MODE;
+    uint32_t saved_vbase = *(volatile uint32_t *)0xF00000;
+    *(volatile uint32_t *)0xF00000 = 0x120000UL;
+    *(volatile uint8_t *)0xF00004 = 0;
+    smb_upload_patterns();
+    smb_score = 0;
+    smb_coins = 0;
+    smb_lives = 3;
+    smb_stage = 0;
+
+    while (1) {
+        if (!smb_title_menu()) break;
+
+        uint8_t game_over = 0;
+        uint8_t power_state = 0;
+        while (!game_over) {
+            smb_parse_level(smb_stage);
+            smb_load_palette(smb_area_theme, power_state == 2);
+            smb_music_select(0);
+            smb_stage_intro();
+
+            int32_t mx = 96L << 16, my = 384L << 16;
+            int32_t mvx = 0, mvy = 0;
+            uint8_t on_ground = 1, facing_left = 0;
+            uint8_t jump_idx = 0, run_timer = 0, prev_jump = 0, prev_fire = 0, invuln = 0;
+            int32_t cam_x = 0;
+            uint16_t drawn_col = 20, frame = 0;
+            smb_time_left = 400;
+
+            SMB_SCROLL_X = 0;
+            for (uint16_t c = 0; c < 20; c++) smb_draw_col32(c, 0);
+            smb_spawn_stage_entities();
+            smb_check_camera_spawns(0);
+
+            uint8_t stage_done = 0, died = 0;
+            while (!stage_done && !died) {
+                frame++;
+                smb_music_tick();
+                if ((frame & 31) == 0 && smb_time_left > 0) smb_time_left--;
+                if (invuln > 0) invuln--;
+
+                uint8_t k = SMB_KBD_LAST;
+                if (k) SMB_KBD_LAST = 0;
+                if (k == 27) { game_over = 1; break; }
+
+                uint16_t joy = SMB_JOY1;
+                uint8_t pad = SMB_PAD_HOLD;
+                uint8_t btn_left  = (pad & 1) || (joy & 0x02) || (k == 19);
+                uint8_t btn_right = (pad & 2) || (joy & 0x01) || (k == 20);
+                uint8_t btn_jump  = (pad & 16) || (joy & 0x10) || (k == 'z') || (k == 'Z') || (k == ' ');
+                uint8_t btn_run   = (pad & 4) || (joy & 0x20) || (k == 'x') || (k == 'X');
+
+                if (btn_run && !prev_fire && power_state == 2) {
+                    int32_t fvx = facing_left ? -SMB_FIREBALL_VX : SMB_FIREBALL_VX;
+                    int32_t fx = mx + (facing_left ? -(8L << 16) : (24L << 16));
+                    smb_spawn_bonus(SMB_ENT_FIREBALL, fx, my, fvx, NES_Y_TO_16_16(0x0180), 0);
+                    smb_sfx(500, 8);
+                }
+                prev_fire = btn_run;
+
+                if (btn_run) run_timer = SMB_RUN_TIMER_FRAMES;
+                else if (run_timer > 0) run_timer--;
+
+                int32_t max_vx = (run_timer > 0) ? SMB_RUN_MAX_VX : SMB_WALK_MAX_VX;
+                int32_t accel = ((mvx > SMB_WALK_MAX_VX || mvx < -SMB_WALK_MAX_VX) ? SMB_ACCEL_RUN : SMB_ACCEL_WALK) << 8;
+
+                if (btn_right) {
+                    if (mvx < 0 && on_ground) mvx += (SMB_SKID_DECEL << 8);
+                    else mvx += accel;
+                    if (mvx > max_vx) mvx = max_vx;
+                    if (on_ground) facing_left = 0;
+                } else if (btn_left) {
+                    if (mvx > 0 && on_ground) mvx -= (SMB_SKID_DECEL << 8);
+                    else mvx -= accel;
+                    if (mvx < -max_vx) mvx = -max_vx;
+                    if (on_ground) facing_left = 1;
+                } else if (on_ground) {
+                    if (mvx > accel) mvx -= accel;
+                    else if (mvx < -accel) mvx += accel;
+                    else mvx = 0;
+                }
+
+                if (btn_jump && !prev_jump && on_ground) {
+                    int32_t avx = (mvx < 0) ? -mvx : mvx;
+                    if (avx < NES_X_TO_16_16(0x09)) jump_idx = 0;
+                    else if (avx < NES_X_TO_16_16(0x10)) jump_idx = 1;
+                    else if (avx < NES_X_TO_16_16(0x19)) jump_idx = 2;
+                    else if (avx < NES_X_TO_16_16(0x1C)) jump_idx = 3;
+                    else jump_idx = 4;
+                    mvy = smb_jump_vy[jump_idx];
+                    on_ground = 0;
+                    smb_sfx(900, 10);
+                }
+                prev_jump = btn_jump;
+
+                if (!on_ground) {
+                    if (mvy < 0 && btn_jump) mvy += smb_grav_hold_a[jump_idx];
+                    else mvy += smb_grav_fall[jump_idx];
+                    if (mvy > SMB_MAX_FALL_VY) mvy = SMB_MAX_FALL_VY;
+                }
+
+                uint8_t is_big = (power_state > 0);
+                int32_t next_x = mx + mvx;
+                int32_t px = next_x >> 16, py = my >> 16;
+                if (px < cam_x) { px = cam_x; next_x = px << 16; mvx = 0; }
+                int32_t h_top = is_big ? (py - 28) : (py + 4);
+                if (mvx > 0 && (smb_is_solid(px + 28, h_top) || smb_is_solid(px + 28, py + 28))) {
+                    px = ((px + 28) & ~31) - 29; next_x = px << 16; mvx = 0;
+                } else if (mvx < 0 && (smb_is_solid(px + 3, h_top) || smb_is_solid(px + 3, py + 28))) {
+                    px = ((px + 3) & ~31) + 29; next_x = px << 16; mvx = 0;
+                }
+                mx = next_x;
+
+                int32_t next_y = my + mvy;
+                py = next_y >> 16; px = mx >> 16;
+                if (mvy >= 0) {
+                    if (smb_is_solid(px + 6, py + 32) || smb_is_solid(px + 25, py + 32)) {
+                        py = ((py + 32) & ~31) - 32; next_y = py << 16; mvy = 0; on_ground = 1;
+                    } else on_ground = 0;
+                } else {
+                    int32_t head_y = is_big ? (py - 32) : py;
+                    if (smb_is_solid(px + 8, head_y) || smb_is_solid(px + 23, head_y)) {
+                        uint16_t bcol = (uint16_t)((px + 16) >> 5);
+                        uint8_t brow = (uint8_t)(head_y >> 5);
+                        if (bcol < smb_level_cols && brow < SMB_ROWS) {
+                            uint8_t bt = smb_grid[bcol][brow];
+                            if (bt == SMB_T_QBLOCK_PU) {
+                                smb_grid[bcol][brow] = SMB_T_USED;
+                                if (bcol >= (uint16_t)(cam_x >> 5) && bcol < drawn_col) smb_draw_col32(bcol, frame >> 3);
+                                uint8_t btype = is_big ? SMB_E_FLOWER : SMB_E_MUSHROOM;
+                                smb_spawn_bonus(btype, (int32_t)(bcol * 32U) << 16, (int32_t)(brow * 32U) << 16, SMB_MUSHROOM_VX, 0, 3);
+                                smb_sfx(750, 15);
+                            } else if (bt == SMB_T_QBLOCK) {
+                                smb_grid[bcol][brow] = SMB_T_USED;
+                                if (bcol >= (uint16_t)(cam_x >> 5) && bcol < drawn_col) smb_draw_col32(bcol, frame >> 3);
+                                smb_spawn_bonus(SMB_ENT_POPCOIN, (int32_t)(bcol * 32U) << 16, (int32_t)((brow - 1) * 32U) << 16, 0, -NES_Y_TO_16_16(0x0400), 0);
+                                smb_coins++; smb_score += 200; smb_sfx(600, 12);
+                            } else if (bt == SMB_T_BRICK && is_big) {
+                                smb_grid[bcol][brow] = SMB_T_EMPTY;
+                                if (bcol >= (uint16_t)(cam_x >> 5) && bcol < drawn_col) smb_draw_col32(bcol, frame >> 3);
+                                smb_score += 50; smb_sfx(1400, 12);
+                            }
+                        }
+                        py = ((head_y & ~31) + 32) + (is_big ? 32 : 0);
+                        next_y = py << 16; mvy = 0;
+                    }
+                }
+                my = next_y;
+
+                if ((my >> 16) > 480) died = 1;
+                uint16_t mcol = (uint16_t)(((mx >> 16) + 16) >> 5);
+                uint8_t mrow = (uint8_t)(((my >> 16) + 16) >> 5);
+                if (mcol < smb_level_cols && mrow < SMB_ROWS) {
+                    uint8_t ct = smb_grid[mcol][mrow];
+                    if (ct == SMB_T_COIN) {
+                        smb_grid[mcol][mrow] = SMB_T_EMPTY;
+                        if (mcol >= (uint16_t)(cam_x >> 5) && mcol < drawn_col) smb_draw_col32(mcol, frame >> 3);
+                        smb_coins++; smb_score += 200; smb_sfx(550, 10);
+                    } else if (ct == SMB_T_FLAG_POLE || ct == SMB_T_FLAG_TOP) {
+                        smb_score += 1000;
+                        smb_stage = (smb_stage + 1) & 31;
+                        stage_done = 1; smb_sfx(450, 60);
+                    }
+                }
+
+                int32_t target_cam = (mx >> 16) - 240;
+                int32_t max_cam = ((int32_t)smb_level_cols * 32) - 640;
+                if (max_cam < 0) max_cam = 0;
+                if (target_cam > cam_x) {
+                    cam_x = (target_cam > max_cam) ? max_cam : target_cam;
+                    SMB_SCROLL_X = (uint16_t)((uint32_t)cam_x % 640U);
+                    uint16_t first_vis = (uint16_t)(cam_x >> 5);
+                    uint16_t need_col = first_vis + 19U;
+                    while (drawn_col <= need_col && drawn_col < smb_level_cols) {
+                        smb_draw_col32(drawn_col, frame >> 3);
+                        drawn_col++;
+                    }
+                }
+
+                smb_check_camera_spawns(cam_x);
+                uint8_t oam_slot = 2;
+                for (uint8_t i = 0; i < SMB_MAX_ENT; i++) {
+                    SMBEntity *e = &smb_ents[i];
+                    if (!e->active) continue;
+                    int32_t ex = e->x >> 16;
+                    if (ex > cam_x + 672) continue;
+                    if (ex < cam_x - 64 || (e->y >> 16) > 480) { e->active = 0; continue; }
+
+                    if (e->type == SMB_ENT_POPCOIN) {
+                        e->y += e->vy;
+                        e->vy += SMB_ENTITY_GRAVITY;
+                        if (++e->timer > 18) { e->active = 0; continue; }
+                        smb_set_oam(oam_slot++, (int16_t)(ex - cam_x), (int16_t)(e->y >> 16), SMB_SPR_COIN_SPIN1, 0, 1);
+                        continue;
+                    }
+
+                    if (e->state == 3) {
+                        e->y -= (1L << 16);
+                        if (++e->timer >= 32) {
+                            e->state = 0;
+                            if (e->type == SMB_E_FLOWER) e->vx = 0;
+                        }
+                        uint8_t bpat = (e->type == SMB_E_FLOWER) ? SMB_SPR_FLOWER : SMB_SPR_MUSHROOM;
+                        smb_set_oam(oam_slot++, (int16_t)(ex - cam_x), (int16_t)(e->y >> 16), bpat, 0, 1);
+                        continue;
+                    }
+
+                    if (e->type == SMB_E_GOOMBA && e->state == 1) {
+                        if (++e->timer > 25) { e->active = 0; continue; }
+                        smb_set_oam(oam_slot++, (int16_t)(ex - cam_x), (int16_t)(e->y >> 16), SMB_SPR_GOOMBA_FLAT, 0, 1);
+                        continue;
+                    }
+
+                    if (e->type != SMB_E_FLOWER) {
+                        e->vy += SMB_ENTITY_GRAVITY;
+                        if (e->vy > SMB_MAX_FALL_VY) e->vy = SMB_MAX_FALL_VY;
+                        int32_t nex = e->x + e->vx, ney = e->y + e->vy;
+                        int32_t epx = nex >> 16, epy = ney >> 16;
+
+                        if (smb_is_solid(epx + 4, epy + 32) || smb_is_solid(epx + 27, epy + 32)) {
+                            epy = ((epy + 32) & ~31) - 32;
+                            ney = epy << 16;
+                            e->vy = (e->type == SMB_ENT_FIREBALL) ? SMB_FIREBALL_BOUNCE_VY : 0;
+                        }
+                        if ((e->vx < 0 && smb_is_solid(epx, epy + 16)) || (e->vx > 0 && smb_is_solid(epx + 31, epy + 16))) {
+                            if (e->type == SMB_ENT_FIREBALL) { e->active = 0; continue; }
+                            e->vx = -e->vx;
+                            e->dir = (e->vx < 0) ? 1 : 0;
+                        } else {
+                            e->x = nex;
+                        }
+                        e->y = ney;
+                    }
+
+                    if (e->type == SMB_ENT_FIREBALL || ((e->type == SMB_E_KOOPA_GREEN || e->type == SMB_E_KOOPA_RED) && e->state == 2)) {
+                        for (uint8_t j = 0; j < SMB_MAX_ENT; j++) {
+                            if (i == j || !smb_ents[j].active) continue;
+                            uint8_t jt = smb_ents[j].type;
+                            if (jt == SMB_E_GOOMBA || jt == SMB_E_KOOPA_GREEN || jt == SMB_E_KOOPA_RED) {
+                                int32_t hdx = (e->x >> 16) - (smb_ents[j].x >> 16);
+                                int32_t hdy = (e->y >> 16) - (smb_ents[j].y >> 16);
+                                if (hdx > -24 && hdx < 24 && hdy > -24 && hdy < 24) {
+                                    smb_ents[j].active = 0;
+                                    smb_score += 200;
+                                    if (e->type == SMB_ENT_FIREBALL) { e->active = 0; break; }
+                                }
+                            }
+                        }
+                        if (!e->active) continue;
+                    }
+
+                    if (e->type != SMB_ENT_FIREBALL) {
+                        int32_t dx = (mx >> 16) - (e->x >> 16);
+                        int32_t dy = (my >> 16) - (e->y >> 16);
+                        if (dx > -26 && dx < 26 && dy > -28 && dy < 28) {
+                            if (e->type == SMB_E_MUSHROOM || e->type == SMB_E_FLOWER) {
+                                e->active = 0;
+                                if (e->type == SMB_E_MUSHROOM && power_state == 0) power_state = 1;
+                                else if (e->type == SMB_E_FLOWER) { power_state = 2; smb_load_palette(smb_area_theme, 1); }
+                                smb_score += 1000;
+                                smb_sfx(650, 20);
+                                continue;
+                            }
+                            uint8_t is_koopa = (e->type == SMB_E_KOOPA_GREEN || e->type == SMB_E_KOOPA_RED);
+                            if (is_koopa && e->state == 1) {
+                                e->state = 2;
+                                e->vx = (dx <= 0) ? SMB_SHELL_VX : -SMB_SHELL_VX;
+                                smb_score += 400;
+                                smb_sfx(700, 12);
+                            } else if (mvy > 0 && dy < -8) {
+                                mvy = SMB_STOMP_BOUNCE_VY;
+                                smb_score += 100;
+                                smb_sfx(700, 12);
+                                if (is_koopa) { e->state = 1; e->vx = 0; }
+                                else { e->state = 1; e->timer = 0; }
+                            } else if (invuln == 0) {
+                                if (power_state > 0) {
+                                    power_state = 0;
+                                    smb_load_palette(smb_area_theme, 0);
+                                    invuln = 90;
+                                    smb_sfx(1500, 25);
+                                } else died = 1;
+                            }
+                        }
+                    }
+
+                    uint8_t epat = SMB_SPR_GOOMBA_1;
+                    if (e->type == SMB_E_MUSHROOM) epat = SMB_SPR_MUSHROOM;
+                    else if (e->type == SMB_E_FLOWER) epat = SMB_SPR_FLOWER;
+                    else if (e->type == SMB_ENT_FIREBALL) epat = SMB_SPR_FIREBALL;
+                    else if (e->type == SMB_E_KOOPA_GREEN || e->type == SMB_E_KOOPA_RED) {
+                        epat = (e->state >= 1) ? SMB_SPR_SHELL : smb_anim_koopa_walk[(frame >> 3) & 1];
+                    }
+                    smb_set_oam(oam_slot++, (int16_t)((e->x >> 16) - cam_x), (int16_t)(e->y >> 16), epat, !e->dir, 1);
+                }
+                while (oam_slot < 63) smb_set_oam(oam_slot++, 700, 520, 0, 0, 0);
+
+                if ((invuln & 2) == 0) {
+                    int16_t sx = (int16_t)((mx >> 16) - cam_x);
+                    int16_t sy = (int16_t)(my >> 16);
+                    if (power_state == 0) {
+                        uint8_t mpat = !on_ground ? SMB_SPR_MARIO_JUMP : (mvx != 0 ? smb_anim_mario_walk[(frame >> 2) & 3] : SMB_SPR_MARIO_STAND);
+                        smb_set_oam(0, sx, sy, mpat, facing_left, 1);
+                        smb_set_oam(1, 700, 520, 0, 0, 0);
+                    } else {
+                        uint8_t bpat = !on_ground ? SMB_SPR_BIG_BODY_JMP : (mvx != 0 ? smb_anim_big_mario_walk[(frame >> 2) & 3] : SMB_SPR_BIG_BODY_STD);
+                        smb_set_oam(0, sx, sy - 32, SMB_SPR_BIG_HEAD_STD, facing_left, 1);
+                        smb_set_oam(1, sx, sy, bpat, facing_left, 1);
+                    }
+                } else {
+                    smb_set_oam(0, 700, 520, 0, 0, 0);
+                    smb_set_oam(1, 700, 520, 0, 0, 0);
+                }
+
+                if (smb_score > smb_top_score) smb_top_score = smb_score;
+                smb_draw_hud();
+                smb_wait_vblank();
+            }
+
+            if (died) {
+                power_state = 0;
+                smb_sfx(2000, 50);
+                if (smb_lives > 1) smb_lives--;
+                else game_over = 1;
+            }
+        }
+    }
+
+    SMB_SND_CTRL = 0;
+    smb_clear_oam();
+    SMB_SCROLL_X = 0;
+    *(volatile uint32_t *)0xF00000 = saved_vbase;
+    *(volatile uint32_t *)0xF00000 = saved_vbase;
+    SMB_TEXT_MODE = saved_tmode;
+}
+
 #endif

@@ -119,6 +119,7 @@ localparam CONF_STR = {
 "S0,SAV,Mount Log;",
 	"S1,IMGVHD,Mount Disk A;",
 "O1,CPU Mode,68000,68020;",
+"O6,DMA Accelerator,On,Off;",
 "J1,A,B,C,X,Y,Z,L,R,Start,Select,Home;",
 "jn,A,B,C,X,Y,Z,L,R,Start,Select,Home;",
 "R2,Reset;",
@@ -136,10 +137,17 @@ wire [15:0] joystick_1;
 wire [10:0] ps2_key;
 wire [24:0] ps2_mouse;
 wire        ioctl_download;
+wire        ioctl_wait;
 wire [15:0] ioctl_index;
 wire        ioctl_wr;
 wire [26:0] ioctl_addr;
 wire  [7:0] ioctl_dout;
+wire        bootrom_loaded;
+wire        bootrom_wait;
+wire        bootrom_req;
+wire        rom_from_sd;
+wire [22:0] bootrom_addr;
+wire [15:0] bootrom_din;
 
 reg  [31:0] sd_lba;
 reg         sd_wr;
@@ -267,6 +275,7 @@ wire [35:0] EXT_BUS;
 reg [15:0] ext_cmd_reg;
 reg [31:0] ext_len_reg;
 reg [15:0] ext_dev_reg;
+reg [31:0] ext_name_ptr;
 reg [31:0] ext_ptr_reg;
 reg [31:0] osd_f2_len_reg;
 reg        osd_f2_has_len;
@@ -299,21 +308,25 @@ always @(posedge clk_sys) begin
     if (sys_reset) begin
         ext_cmd_reg <= 16'h00FF;
         ext_len_reg <= 32'd0;
+        ext_name_ptr <= 32'd0;
         ext_dev_reg <= 16'd0;
         ext_ptr_reg <= 32'd0;
         ext_busy    <= 1'b0;
-        ext_wdog    <= 24'd0;
+        ext_wdog    <= 25'd0;
     end else begin
         if (cpu_clkena && sel_io && cpu_write) begin
             case (cpu_addr[15:1])
-                15'h0488: ext_dev_reg        <= cpu_dout;
+                15'h0488: ext_name_ptr[31:16] <= cpu_dout;
+                15'h0489: ext_name_ptr[15:0]  <= cpu_dout;
+                15'h048F: ext_dev_reg         <= cpu_dout;
                 15'h048A: ext_ptr_reg[31:16] <= cpu_dout;
                 15'h048B: ext_ptr_reg[15:0]  <= cpu_dout;
                 15'h048C: ext_len_reg[31:16] <= cpu_dout;
                 15'h048D: ext_len_reg[15:0]  <= cpu_dout;
                 15'h048E: begin
-                    ext_cmd_reg <= cpu_dout;
-                    if (cpu_dout != 16'h0000 && cpu_dout != 16'h00FF) begin
+                    if (!cpu_nUDS) ext_cmd_reg[15:8] <= cpu_dout[15:8];
+                    if (!cpu_nLDS) ext_cmd_reg[7:0]  <= cpu_dout[7:0];
+                    if ((!cpu_nUDS && !cpu_nLDS) && cpu_dout != 16'h0000 && cpu_dout != 16'h00FF) begin
                         ext_busy <= 1'b1;
                         ext_wdog <= 25'd0;
                     end
@@ -344,7 +357,9 @@ end
 always @(*) begin
     if (ext_addr[15:9] == 7'b0000111) ext_dout = ext_xfer_buf[ext_addr[8:1]];
     else case (ext_addr[15:1])
-        15'h0488: ext_dout = ext_dev_reg;
+        15'h0488: ext_dout = ext_name_ptr[31:16];
+        15'h0489: ext_dout = ext_name_ptr[15:0];
+        15'h048F: ext_dout = ext_dev_reg;
         15'h048A: ext_dout = ext_ptr_reg[31:16];
         15'h048B: ext_dout = ext_ptr_reg[15:0];
         15'h048C: ext_dout = ext_len_reg[31:16];
@@ -383,6 +398,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2)) hps_io
 .ioctl_wr(ioctl_wr),
 .ioctl_addr(ioctl_addr),
 .ioctl_dout(ioctl_dout),
+.ioctl_wait(ioctl_wait),
 .ps2_key(ps2_key),
 .ps2_mouse(ps2_mouse)
 );
@@ -411,7 +427,8 @@ reg       prev_osd_rst = 1'b0;
 reg       prev_osd_nmi = 1'b0;
 
 wire ctrl_del_rst;
-wire raw_reset_req = RESET | status[0] | status[2] | buttons[1] | ioctl_download;
+wire raw_reset_req = RESET | status[0] | status[2] | buttons[1] | ioctl_download |
+                     !bootrom_loaded | bootrom_req;
 reg [2:0] rst_sync_sys;
 always @(posedge clk_sys) begin
     rst_sync_sys <= {rst_sync_sys[1:0], raw_reset_req};
@@ -450,7 +467,7 @@ wire        cpu_nUDS;
 wire        cpu_nLDS;
 wire  [1:0] cpu_busstate;
 
-wire sel_rom   = (cpu_addr[23:0] < 24'h020000); // 0x000000..0x03FFFF (256KB)
+wire sel_rom   = (cpu_addr[23:0] < 24'h020000); // 0x000000..0x01FFFF (128KB, served from DDR)
 wire sel_vram  = (cpu_addr[23:0] >= 24'h120000) && (cpu_addr[23:0] < 24'h16B000);
 wire sel_sram = ((cpu_addr[23:0] >= 24'h100000) && (cpu_addr[23:0] < 24'h120000)) ||
                 ((cpu_addr[23:0] >= 24'h1F8000) && (cpu_addr[23:0] < 24'h200000)); // Full 64KB .data/.bss + 32KB Stack!
@@ -458,36 +475,6 @@ wire sel_io  = (cpu_addr[23:16] == 8'hF0); // 0xF00000..0xF0FFFF
 
 wire cpu_write = (cpu_busstate == 2'b11) && (!cpu_nWr);
 wire cpu_read  = (cpu_busstate == 2'b00) || (cpu_busstate == 2'b10);
-
-reg [7:0] ioctl_hi_byte;
-reg       rom_wr_en;
-reg       rom_from_sd;
-reg [16:0] rom_wr_addr;
-reg [15:0] rom_wr_data;
-
-always @(posedge clk_sys) begin
-        rom_wr_en <= 1'b0;
-        if (ioctl_download && (ioctl_index[5:0] == 6'd0) && ioctl_wr) begin
-                if (!ioctl_addr[0]) begin
-                        ioctl_hi_byte <= ioctl_dout;
-                end else if (ioctl_addr[23:1] < 23'd65536) begin
-                        rom_wr_en   <= 1'b1;
-                        rom_from_sd <= 1'b1;
-                        rom_wr_addr <= ioctl_addr[17:1];
-                        rom_wr_data <= {ioctl_hi_byte, ioctl_dout};
-                end
-        end
-end
-
-wire [15:0] rom_dout;
-rom_68 u_rom (
-        .clk(clk_sys),
-        .wr_en(rom_wr_en),
-        .wr_addr(rom_wr_addr),
-        .wr_data(rom_wr_data),
-        .addr((dma_busy && dma_src_is_rom) ? dma_src[16:1] : cpu_addr[16:1]),
-        .dout(rom_dout)
-);
 
 wire [15:0] sram_dout;
 wire [23:0] eff_sram_a = (dma_busy && !dma_src_is_ddr && !dma_src_is_rom) ? dma_src[23:0] : cpu_addr[23:0];
@@ -538,12 +525,14 @@ reg [7:0] border_col;
 reg [2:0] text_mode;
 reg [9:0] scroll_x;
 reg [8:0] scroll_y;
+reg [7:0] cfg_video;
 always @(posedge clk_sys) begin
-    if (!cpu_nReset) begin text_mode <= 3'd0; scroll_x <= 10'd0; scroll_y <= 9'd0; end
+    if (!cpu_nReset) begin text_mode <= 3'd0; scroll_x <= 10'd0; scroll_y <= 9'd0; cfg_video <= 8'd0; end
     else if (cpu_clkena && sel_io && cpu_write) begin
         if (cpu_addr[15:1] == 15'h0003 && !cpu_nLDS) text_mode <= cpu_dout[2:0];
         if (cpu_addr[15:1] == 15'h0004) scroll_x <= cpu_dout[9:0];
         if (cpu_addr[15:1] == 15'h0005) scroll_y <= cpu_dout[8:0];
+        if (cpu_addr[15:1] == 15'h049A && !cpu_nUDS) cfg_video <= cpu_dout[15:8];
     end
 end
 wire [31:0] frame_cnt;
@@ -597,6 +586,7 @@ reg  [7:0] pal_din;
 reg        pal_lo_pend;
 reg  [7:0] pal_lo_data;
 reg  [9:0] pal_lo_addr_r;
+(* ramstyle = "MLAB" *) reg [7:0] pal_shadow [0:1023];
 
 always @(posedge clk_sys) begin
 pal_we      <= 1'b0;
@@ -609,6 +599,7 @@ end else if (pal_lo_pend) begin
 pal_we   <= 1'b1;
 pal_addr <= pal_lo_addr_r;
 pal_din  <= pal_lo_data;
+pal_shadow[pal_lo_addr_r] <= pal_lo_data;
 end else if (cpu_clkena && sel_io && cpu_write) begin
 if (cpu_addr[15:1] == 15'h0002 && !cpu_nUDS) begin
 border_col <= cpu_dout[15:8];
@@ -618,6 +609,7 @@ if (!cpu_nUDS) begin
 pal_we   <= 1'b1;
 pal_addr <= {cpu_addr[15:1], 1'b0} - 10'h100;
 pal_din  <= cpu_dout[15:8];
+pal_shadow[{cpu_addr[15:1], 1'b0} - 10'h100] <= cpu_dout[15:8];
 end
 if (!cpu_nLDS) begin
 pal_lo_pend   <= 1'b1;
@@ -667,9 +659,9 @@ case (cpu_addr[15:1])
 15'h0498: io_dout = joy0_sync_2;
 15'h04AA: io_dout = {8'd0, 3'b101, rom_from_sd, 2'd0, sd_disk_mounted, (sd_disk_rd_req | sd_disk_wr_req)}; // 0xF00954 SD_CTRL // 0xF00930 JOY1_IN (CDC synced)         // 0xF00930 JOY1
 15'h0499: io_dout = joy2_sync_2;         // 0xF00932 JOY2
-15'h049A: io_dout = 16'h0000;          // 0xF00934..0xF00935
+15'h049A: io_dout = {cfg_video, 8'h00}; // 0xF00934..0xF00935
 15'h049B: io_dout = 16'h0000;          // 0xF00936..0xF00937
-default: io_dout = ext_buf_cpu_sel ? ext_buf_cpu_q : (sd_cpu_buf_sel ? sd_cpu_buf_q : 16'h0000);
+default: io_dout = is_pal_range ? {pal_shadow[{cpu_addr[15:1], 1'b0} - 10'h100], pal_shadow[{cpu_addr[15:1], 1'b1} - 10'h100]} : (ext_buf_cpu_sel ? ext_buf_cpu_q : (sd_cpu_buf_sel ? sd_cpu_buf_q : 16'h0000));
 endcase
 end
 
@@ -693,7 +685,11 @@ reg         beep_out;
 
 wire        ddr_cpu_ready;
 wire [15:0] ddr_cpu_dout;
-wire        ddr_bus_req = sel_ddr && (cpu_read || cpu_write) && !osd_f2_active;
+wire        ddram_cpu_idle;
+reg         bootrom_inflight;
+wire        ddr_bus_req = (((sel_ddr && (cpu_read || cpu_write)) ||
+                            (sel_rom && cpu_read && bootrom_loaded)) &&
+                           !dma_busy && !osd_f2_active && !bootrom_req);
 reg ddr_ready_latched;
 always @(posedge clk_sys) begin
     if (!cpu_nReset) ddr_ready_latched <= 1'b0;
@@ -701,6 +697,18 @@ always @(posedge clk_sys) begin
     else if (cpu_clkena && !ddr_wait) ddr_ready_latched <= 1'b0;
 end
 wire        ddr_wait    = ddr_bus_req && !ddr_ready_latched;
+
+// The loader may start while the DDR controller is still finishing an older
+// CPU transaction.  Only a completion belonging to the loader is allowed to
+// clear its pending word.
+always @(posedge clk_sys) begin
+    if (!pll_locked)
+        bootrom_inflight <= 1'b0;
+    else if (bootrom_req && ddram_cpu_idle && !bootrom_inflight)
+        bootrom_inflight <= 1'b1;
+    else if (ddr_cpu_ready)
+        bootrom_inflight <= 1'b0;
+end
 
 always @(posedge clk_sys) begin
     osd_f2_we <= 1'b0;
@@ -850,6 +858,7 @@ localparam DMA_IDLE   = 3'd0,
 wire dma_src_is_ddr  = (dma_src[23:0] >= 24'h170000) && (dma_src[23:0] < 24'h600000) &&
                        !((dma_src[23:0] >= 24'h1F8000) && (dma_src[23:0] < 24'h200000));
 wire dma_src_is_rom  = (dma_src[23:0] < 24'h020000);
+wire dma_src_is_ddram = dma_src_is_ddr || dma_src_is_rom;
 wire dma_dst_is_vram = (dma_dst[23:0] >= 24'h120000) && (dma_dst[23:0] < 24'h16B000);
 wire dma_dst_is_oam  = (dma_dst[23:8] == 16'hF005 || dma_dst[23:8] == 16'hF006);
 wire dma_dst_is_pat  = (dma_dst[23:13] == 11'h781);
@@ -898,7 +907,7 @@ always @(posedge clk_sys) begin
                 15'h000F: begin
                     if ((!cpu_nUDS && cpu_dout[15:8] != 8'd0) || (!cpu_nLDS && cpu_dout[7:0] != 8'd0)) begin
                         if (!cpu_nLDS && cpu_dout[7:0] == 8'd1) begin
-                            dma_src[7:0] <= dma_mode;
+                            dma_src[7:0] <= dma_mode[15:8];
                             dma_mode     <= 16'd1;
                         end else if (!cpu_nLDS && cpu_dout[7:0] == 8'd2) begin
                             dma_mode     <= 16'd0;
@@ -920,7 +929,7 @@ always @(posedge clk_sys) begin
                     end else if (dma_mode[7:0] == 8'd1) begin
                         dma_rd_buf <= {dma_src[7:0], dma_src[7:0]};
                         dma_st     <= DMA_WR_DO;
-                    end else if (dma_src_is_ddr) begin
+                    end else if (dma_src_is_ddram) begin
                         dma_ddr_req <= 1'b1;
                         dma_st      <= DMA_RD_WT;
                     end else begin
@@ -928,14 +937,14 @@ always @(posedge clk_sys) begin
                     end
                 end
                 DMA_RD_WT: begin
-                    if (dma_src_is_ddr) begin
+                    if (dma_src_is_ddram) begin
                         if (ddr_cpu_ready) begin
                             dma_ddr_req <= 1'b0;
                             dma_rd_buf  <= ddr_cpu_dout;
                             dma_st      <= DMA_WR_DO;
                         end
                     end else begin
-                        dma_rd_buf <= dma_src_is_rom ? rom_dout : sram_dout;
+                        dma_rd_buf <= sram_dout;
                         dma_st     <= DMA_WR_DO;
                     end
                 end
@@ -963,15 +972,28 @@ wire        dma_wr_pulse = dma_busy && (dma_st == DMA_WR_DO);
 
 ddram_68 u_ddram (
     .clk             (clk_sys),
-    .reset           (!cpu_nReset),
-    .cpu_req         (osd_f2_we ? 1'b1 : (dma_ddr_req ? 1'b1 : (ddr_bus_req && !ddr_ready_latched))),
-    .cpu_wr          (osd_f2_we ? 1'b1 : (dma_ddr_req ? 1'b0 : cpu_write)),
-    .cpu_addr        (osd_f2_we ? osd_f2_addr : (dma_ddr_req ? (dma_src[21:0] - 22'h100000) : (cpu_addr[21:0] - 22'h100000))),
-    .cpu_din         (osd_f2_we ? osd_f2_data : cpu_dout),
-    .cpu_uds         (osd_f2_we ? 1'b1 : !cpu_nUDS),
-    .cpu_lds         (osd_f2_we ? 1'b1 : !cpu_nLDS),
+    .reset           (!pll_locked),
+    .cpu_req         (osd_f2_we ? 1'b1 :
+                      bootrom_req ? 1'b1 :
+                      dma_ddr_req ? 1'b1 :
+                      (ddr_bus_req && !ddr_ready_latched)),
+    .cpu_wr          (osd_f2_we ? 1'b1 :
+                      bootrom_req ? 1'b1 :
+                      dma_ddr_req ? 1'b0 :
+                      cpu_write),
+    .cpu_addr        (osd_f2_we ? {1'b0, osd_f2_addr} :
+                      bootrom_req ? bootrom_addr :
+                      dma_ddr_req ? (dma_src_is_rom ? {6'd0, dma_src[16:0]} :
+                                                       (dma_src[22:0] - 23'h100000)) :
+                      sel_rom ? {6'd0, cpu_addr[16:0]} :
+                                (cpu_addr[22:0] - 23'h100000)),
+    .cpu_din         (osd_f2_we ? osd_f2_data :
+                      bootrom_req ? bootrom_din : cpu_dout),
+    .cpu_uds         (osd_f2_we || bootrom_req ? 1'b1 : !cpu_nUDS),
+    .cpu_lds         (osd_f2_we || bootrom_req ? 1'b1 : !cpu_nLDS),
     .cpu_dout        (ddr_cpu_dout),
     .cpu_ready       (ddr_cpu_ready),
+    .cpu_idle        (ddram_cpu_idle),
     .vid_line_start  (1'b0),
     .vid_y           (9'd0),
     .vid_x           (10'd0),
@@ -988,8 +1010,28 @@ ddram_68 u_ddram (
     .DDRAM_WE        (DDRAM_WE)
 );
 
-wire [15:0] cpu_din = sel_rom ? rom_dout :
-                      sel_ddr ? ddr_cpu_dout :
+bootrom_ddr u_bootrom (
+    .clk             (clk_sys),
+    .reset           (!pll_locked),
+    .ioctl_download  (ioctl_download),
+    .ioctl_index     (ioctl_index),
+    .ioctl_wr        (ioctl_wr),
+    .ioctl_addr      (ioctl_addr),
+    .ioctl_dout      (ioctl_dout),
+    .mem_ready       (ddr_cpu_ready && bootrom_inflight),
+    .ioctl_wait      (bootrom_wait),
+    .rom_loaded      (bootrom_loaded),
+    .rom_from_sd     (rom_from_sd),
+    .mem_req         (bootrom_req),
+    .mem_addr        (bootrom_addr),
+    .mem_din         (bootrom_din)
+);
+
+// Pause the host ROM upload while the PLL/DDR path is not usable.  After
+// reset is released, the boot ROM is held in DDR and the CPU runs from it.
+assign ioctl_wait = bootrom_wait || !pll_locked;
+
+wire [15:0] cpu_din = (sel_rom || sel_ddr) ? ddr_cpu_dout :
                       (sel_sram || sel_vram || sel_txt) ? ram_dout :
                       sel_io  ? io_dout  : 16'hFFFF;
 
@@ -1072,8 +1114,10 @@ wire [15:0] pat_wr_data = (dma_wr_pulse && dma_dst_is_pat) ? dma_wr_word   : cpu
 wire [1:0]  pat_wr_be   = (dma_wr_pulse && dma_dst_is_pat) ? ((dma_mode[7:0] == 8'd2) ? 2'b11 : {!dma_dst[0], dma_dst[0]}) : {~cpu_nUDS, ~cpu_nLDS};
 
 wire ddr_pat_we = cpu_clkena && sel_ddr && cpu_write && (cpu_addr[23:14] == 10'h078); // 0x1E0000..0x1E3FFF
+wire spr_prio_w;
 oam_sprites u_oam_sprites (
     .clk_sys     (clk_sys),
+    .clk_pix     (ce_pix),
     .reset       (sys_reset),
     .oam_we      (oam_wr_en),
     .oam_addr    (oam_wr_addr),
@@ -1094,7 +1138,8 @@ oam_sprites u_oam_sprites (
     .hcnt      (vid_hcnt),
     .vcnt      (vid_vcnt),
     .spr_pixel (spr_pixel_w),
-    .spr_active(spr_active_w)
+    .spr_active(spr_active_w),
+    .spr_prio  (spr_prio_w)
 );
 
 video_68 u_video (
@@ -1117,6 +1162,7 @@ video_68 u_video (
 	.border_col(border_col),
     .scroll_x(scroll_x),
     .scroll_y(scroll_y),
+    .wide_scroll(cfg_video[3]),
     .text_mode(text_mode),
     .txt_we(cpu_clkena && sel_txt && cpu_write && (!cpu_nUDS || !cpu_nLDS)),
     .txt_addr(cpu_addr[12:1]),

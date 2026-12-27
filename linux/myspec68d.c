@@ -101,6 +101,12 @@ int main(void) {
                 write_ext16(0x091A, (uint16_t)(pos & 0xFFFF));
             } else if (cmd == 4) {
                 remove(fullpath);
+            } else if (cmd == 6) {
+                mkdir(fullpath, 0755);
+            } else if (cmd == 7) {
+                char newpath[256];
+                snprintf(newpath, sizeof(newpath), "%s/%s", base_dir, (const char *)(fpga_ddr + 0x0A0000));
+                rename(fullpath, newpath);
             }
             write_ext16(0x091C, 0x00FF);
         }

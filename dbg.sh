@@ -1,27 +1,27 @@
 #!/bin/bash
-LOG="/mnt/f/MySpectrum32/debug.log"
+# Rebuild ROM + emulator and start the emulator.  All paths are relative to the
+# repository root, so the script works from any current directory.
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+LOG="$ROOT/debug.log"
+
 echo "=== MY-SPECTRUM68 DEBUG BUILD $(date) ===" > "$LOG"
 
-cd /mnt/f/MySpectrum32/rom
-m68k-linux-gnu-gcc -O2 -m68000 -Os -fno-tree-loop-distribute-patterns -ffreestanding -nostdlib -c main.c -o main.o >> "$LOG" 2>&1
-if [ $? -ne 0 ]; then
-    echo "[ERR] ROM compile failed! Details:"
-    cat "$LOG"
+echo "[1/3] Building ROM..." | tee -a "$LOG"
+if ! "$ROOT/rom/build.sh" >> "$LOG" 2>&1; then
+    echo "[ERR] ROM build failed! Details:"
+    tail -30 "$LOG"
     exit 1
 fi
 
-m68k-linux-gnu-ld -T linker.ld start.o main.o -o rom.elf >> "$LOG" 2>&1 && \
-m68k-linux-gnu-objcopy -O binary --pad-to=0x40000 --gap-fill=0xFF rom.elf boot.rom >> "$LOG" 2>&1
-if [ $? -ne 0 ]; then
-    echo "[ERR] ROM link failed! Details:"
-    cat "$LOG"
+echo "[2/3] Building emulator..." | tee -a "$LOG"
+if ! "$ROOT/emu/build.sh" >> "$LOG" 2>&1; then
+    echo "[ERR] Emulator build failed! Details:"
+    tail -30 "$LOG"
     exit 1
 fi
 
-echo "[OK] boot.rom built ($(stat -c%s rom.elf) bytes ELF)" | tee -a "$LOG"
-ls -lh /mnt/f/MySpectrum32/disk/*.BIN /mnt/f/MySpectrum32/tape/*.T68 2>/dev/null >> "$LOG"
-
+echo "[3/3] Starting emulator..." | tee -a "$LOG"
 pkill -x myspectrum32 2>/dev/null
-cd /mnt/f/MySpectrum32/emu
-./myspectrum32 >> "$LOG" 2>&1 &
+"$ROOT/emu/myspectrum32" >> "$LOG" 2>&1 &
 echo "[OK] Emulator started. Log -> $LOG"

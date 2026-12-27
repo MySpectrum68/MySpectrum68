@@ -8,21 +8,7 @@ int32_t __modsi3(int32_t a, int32_t b) { return a - __divsi3(a, b) * b; }
 uint32_t __udivsi3(uint32_t a, uint32_t b) { if (!b) return 0; uint32_t q = 0, r = 0; for (int i = 31; i >= 0; i--) { r = (r << 1) | ((a >> i) & 1); if (r >= b) { r -= b; q |= (1U << i); } } return q; }
 uint32_t __umodsi3(uint32_t a, uint32_t b) { return a - __udivsi3(a, b) * b; }
 
-#include "video.h"
-
-#define KEY_IN       (*(volatile uint8_t  *)0xF00900)
-#define TAPE_NAME_PTR (*(volatile uint32_t *)0xF00910)
-#define TAPE_BUF_PTR  (*(volatile uint32_t *)0xF00914)
-#define TAPE_LEN      (*(volatile uint32_t *)0xF00918)
-#define TAPE_CMD      (*(volatile uint16_t *)0xF0091C)
-#define DISK_DEV      (*(volatile uint8_t  *)0xF0091D)
-
-#define NET_HOST_PTR (*(volatile uint32_t *)0xF00920)
-#define NET_PORT     (*(volatile uint16_t *)0xF00924)
-#define NET_BUF_PTR  (*(volatile uint32_t *)0xF00926)
-#define NET_LEN      (*(volatile uint32_t *)0xF0092A)
-#define NET_STATUS   (*(volatile uint8_t  *)0xF0092E)
-#define NET_CMD      (*(volatile uint8_t  *)0xF0092F)
+#include "data.h"
 
 #define AI_REQ_BUF   ((char *)0x250000)
 #define AI_RESP_BUF  ((char *)0x254000)
@@ -108,14 +94,14 @@ void app_main(void) {
             uint8_t k = 0;
             while (!(k = KEY_IN)) {}
             if (k == 27) { fmode = 3; ink = 0; paper = 7; cls(); return; }
-            if (k == 18) { /* F2: прикрепить скриншот */
+            if (k == 21) { /* F2: прикрепить скриншот */
                 with_scr = !with_scr;
                 draw_box(490, 452, 635, 476, 1);
                 if (with_scr) { ink = 6; paper = 1; cx = 500; cy = 456; print("[+SCREENSHOT]"); }
-                ink = 0; paper = 7; cx = 14 + (plen + 2) * 8; cy = 398;
+                ink = 0; paper = 7; cx = 14 + ((plen + 2) % 76) * 8; cy = 398 + ((plen + 2) / 76) * 16;
                 continue;
             }
-            if (k == 21 && has_code && s_len(AI_CODE_BUF) > 0) { /* F5: сохранить код на диск A: */
+            if (k == 9 && has_code && s_len(AI_CODE_BUF) > 0) { /* F5: сохранить код на диск A: */
                 s_cpy((char *)0x1A0000, "AI/AI_PROG.BAS", 32);
                 for (int j = 0; j < 15; j++) ((volatile char *)0xF00E00)[j] = ((char *)0x1A0000)[j];
                 DISK_DEV = 1;
@@ -127,15 +113,15 @@ void app_main(void) {
                 draw_box(8, 452, 494, 476, 1);
                 ink = 4; paper = 1; cx = 8; cy = 456;
                 print("Saved to A:\\AI\\AI_PROG.BAS! Run in BASIC: DLOAD \"AI_PROG.BAS\"");
-                ink = 0; paper = 7; cx = 14 + (plen + 2) * 8; cy = 398;
+                ink = 0; paper = 7; cx = 14 + ((plen + 2) % 76) * 8; cy = 398 + ((plen + 2) / 76) * 16;
                 continue;
             }
             if (k == 13) break;
             if (k == 8 && plen > 0) {
                 plen--; prompt[plen] = 0;
-                if (cx >= 22) cx -= 8;
+                cx = 14 + ((plen + 2) % 76) * 8; cy = 398 + ((plen + 2) / 76) * 16;
                 print(" ");
-                if (cx >= 22) cx -= 8;
+                cx = 14 + ((plen + 2) % 76) * 8; cy = 398 + ((plen + 2) / 76) * 16;
             } else if (k >= 32 && plen < 220) {
                 prompt[plen++] = (char)k; prompt[plen] = 0;
                 char ch[2] = { (char)k, 0 };
@@ -153,7 +139,7 @@ void app_main(void) {
         NET_PORT     = (uint16_t)with_scr;
         NET_BUF_PTR  = 0x254000;
         NET_LEN      = 32768;
-        NET_CMD      = 8; /* Команда 8: AI Chat / Vision Bridge */
+        NET_CMD      = 8; for (volatile uint32_t nw = 0; nw < 3000000UL && NET_CMD == 8; nw++) {} /* Команда 8: AI Chat / Vision Bridge */
 
         if (NET_STATUS == 1 && NET_LEN > 0) {
             if (NET_LEN > 32760) NET_LEN = 32760;

@@ -1,5 +1,5 @@
 .section .vectors, "a"
-    .long 0x00200000
+    .long 0x001FFFFE
     .long _start
     .rept 29
     .long _ignore_isr

@@ -12,7 +12,7 @@
 #define DMA_SRC      (*(volatile uint32_t *)0xF00010)
 #define DMA_DST      (*(volatile uint32_t *)0xF00014)
 #define DMA_LEN      (*(volatile uint32_t *)0xF00018)
-#define DMA_MODE     (*(volatile uint16_t *)0xF0001C)
+#define DMA_VAL      (*(volatile uint8_t  *)0xF0001C)
 #define DMA_CTRL     (*(volatile uint16_t *)0xF0001E)
 #define TEXT_RAM     ((volatile uint16_t *)0xF10000)
 #define JOY1_IN    (*(volatile uint16_t *)0xF00930)
@@ -21,6 +21,17 @@
 #define CFG_JOY1   (*(volatile uint8_t  *)0xF00935)
 #define CFG_JOY2   (*(volatile uint8_t  *)0xF00936)
 #define PALETTE      ((volatile uint32_t *)0xF00100)
+
+/* Hardware DMA fill: the fill byte is always written to the even byte lane
+ * (0xF0001C); 0xF0001F starts the fill.  This is the single firmware helper
+ * for the fill mode used by cls(), menus and games. */
+static void dma_fill(uint32_t dst, uint32_t len, uint8_t value) {
+    DMA_DST = dst;
+    DMA_LEN = len;
+    DMA_VAL = value;
+    DMA_CTRL = 1;
+    for (volatile uint32_t dw = 0; dw < 1000000UL && (DMA_CTRL & 1); dw++) {}
+}
 
 static const uint32_t pal[16] = {
     0x000000, 0x0000CD, 0xCD0000, 0xCD00CD, 0x00CD00, 0x00CDCD, 0xCDCD00, 0xCDCDCD,
@@ -42,18 +53,15 @@ void cls(void) {
     if (!box_inited) { /* box chars pre-baked in fonts.h */ box_inited = 1; }
     uint32_t fill = (uint32_t)paper * 0x01010101UL;
     if (win_x == 0 && win_y == 0 && win_w == 640 && win_h == 480) {
-        uint16_t blank = ((uint16_t)(paper & 0x0F) << 12) | ((uint16_t)(ink & 0x0F) << 8) | 0x20;
+        uint16_t blank = ((uint16_t)(ink & 0x0F) << 8) | 0x20;
         int cells = (fmode == 2) ? 4080 : ((fmode == 3) ? 1200 : 2400);
         for (int i = 0; i < cells; i++) TEXT_RAM[i] = blank;
-        TEXT_MODE = check_hw_text() ? ((fmode == 2) ? 2 : ((fmode == 3) ? 3 : 1)) : 0;
-        if ((TEXT_MODE & 3) == 0 || (TEXT_MODE & 4) != 0) {
-            if ((DMA_CTRL & 2) == 0) {
-                DMA_DST = 0x120000; DMA_LEN = 307200; DMA_MODE = (uint16_t)(paper & 0x0F); DMA_CTRL = 1;
-                while (DMA_CTRL & 1) {}
-            } else {
-                uint32_t *v32 = (uint32_t *)vram;
-                for (int i = 0; i < 76800; i++) v32[i] = fill;
-            }
+        TEXT_MODE = check_hw_text() ? (((fmode == 2) ? 2 : ((fmode == 3) ? 3 : 1)) | 4) : 0;
+        if ((DMA_CTRL & 2) == 0) {
+            dma_fill((uint32_t)(uintptr_t)vram, 307200u, (uint8_t)(paper & 0x0F));
+        } else {
+            uint32_t *v32 = (uint32_t *)vram;
+            for (int i = 0; i < 76800; i++) v32[i] = fill;
         }
     } else {
         for (int y = win_y; y < win_y + win_h; y++) {
@@ -69,7 +77,20 @@ void cls(void) {
 
 void putc_xy(int x, int y, char ch, uint8_t fg, uint8_t bg) {
     uint8_t c = (uint8_t)ch;
-    uint16_t cell = ((uint16_t)(bg & 0x0F) << 12) | ((uint16_t)(fg & 0x0F) << 8) | c;
+    uint16_t eff_bg = ((TEXT_MODE & 4) != 0) ? 0 : (bg & 0x0F);
+    if ((TEXT_MODE & 4) != 0) {
+        int cwb = (fmode == 3) ? 16 : 8;
+        int chb = (fmode == 2) ? 8 : 16;
+        for (int yr = 0; yr < chb; yr++) {
+            int yy = y + yr;
+            if (yy < 0 || yy >= 480) continue;
+            for (int xr = 0; xr < cwb; xr++) {
+                int xx = x + xr;
+                if (xx >= 0 && xx < 640) vram[yy * 640 + xx] = bg & 0x0F;
+            }
+        }
+    }
+    uint16_t cell = (eff_bg << 12) | ((uint16_t)(fg & 0x0F) << 8) | c;
     if (check_hw_text() && (TEXT_MODE & 3) == 1 && (x & 7) == 0 && (y & 15) == 0 && x >= 0 && x < 640 && y >= 0 && y < 480) {
         TEXT_RAM[(y >> 4) * 80 + (x >> 3)] = cell; return;
     }
@@ -83,9 +104,13 @@ void putc_xy(int x, int y, char ch, uint8_t fg, uint8_t bg) {
     const uint8_t *g = (fmode == 2) ? font8[c] : font16[(uint8_t)c];
     for (int r = 0; r < h; r++) {
         uint8_t row = g[r];
-        for (int col = 0; col < 8; col++)
-            if (x + col < 640 && y + r < 480)
-                vram[(y + r) * 640 + (x + col)] = (row & (0x80 >> col)) ? fg : bg;
+        int yy = y + r;
+        if (yy < 0 || yy >= 480) continue;
+        for (int col = 0; col < 8; col++) {
+            int xx = x + col;
+            if (xx >= 0 && xx < 640)
+                vram[yy * 640 + xx] = (row & (0x80 >> col)) ? fg : bg;
+        }
     }
 }
 
@@ -98,21 +123,29 @@ void print(const char *s) {
         else {
             if (cx >= max_cols) { cx = 0; cy += ch; }
             if (cy + ch > max_h) {
-        if (check_hw_text() && (TEXT_MODE & 3) != 0) {
-            int cols = ((TEXT_MODE & 3) == 3) ? 40 : 80;
-            int rows = max_h / ch;
-            uint16_t blank = ((uint16_t)(paper & 0x0F) << 12) | ((uint16_t)(ink & 0x0F) << 8) | 0x20;
-            for (int r = 0; r < rows - 1; r++)
-                for (int c = 0; c < cols; c++) TEXT_RAM[r * cols + c] = TEXT_RAM[(r + 1) * cols + c];
-            for (int c = 0; c < cols; c++) TEXT_RAM[(rows - 1) * cols + c] = blank;
-        }
-        uint32_t row_bytes = 640 * (uint32_t)ch;
-        uint32_t total_bytes = 640 * (uint32_t)max_h;
-        uint8_t *vptr = (uint8_t *)0x120000;
-        for (uint32_t i = 0; i < total_bytes - row_bytes; i++) vptr[i] = vptr[i + row_bytes];
-        for (uint32_t i = total_bytes - row_bytes; i < total_bytes; i++) vptr[i] = paper;
-        cy = max_h - ch;
-    }
+                if (max_h <= ch) {
+                    cy = 0;
+                } else {
+                    if (check_hw_text() && (TEXT_MODE & 3) != 0) {
+                        int cols = ((TEXT_MODE & 3) == 3) ? 40 : 80;
+                        int rows = max_h / ch;
+                        uint16_t blank = ((uint16_t)(paper & 0x0F) << 12) | ((uint16_t)(ink & 0x0F) << 8) | 0x20;
+                        for (int r = 0; r < rows - 1; r++)
+                            for (int c = 0; c < cols; c++) TEXT_RAM[r * cols + c] = TEXT_RAM[(r + 1) * cols + c];
+                        for (int c = 0; c < cols; c++) TEXT_RAM[(rows - 1) * cols + c] = blank;
+                    }
+                    /* Scroll only the current graphics window, on the active
+                     * frame buffer, instead of the whole 0x120000 page. */
+                    for (int y = win_y + ch; y < win_y + max_h; y++) {
+                        uint8_t *src = vram + y * 640 + win_x;
+                        uint8_t *dst = src - ch * 640;
+                        for (int x = 0; x < win_w; x++) dst[x] = src[x];
+                    }
+                    for (int y = win_y + max_h - ch; y < win_y + max_h; y++)
+                        for (int x = 0; x < win_w; x++) vram[y * 640 + x] = paper;
+                    cy = max_h - ch;
+                }
+            }
             putc_xy(win_x + cx * cw, win_y + cy, *s, ink, paper);
             cx++;
         }
@@ -122,17 +155,19 @@ void print(const char *s) {
 
 void print_int(int32_t v) {
     char buf[16]; int i = 0;
-    if (v < 0) { print("-"); v = -v; }
-    if (v == 0) { print("0"); return; }
-    while (v > 0) { buf[i++] = '0' + (v % 10); v /= 10; }
+    uint32_t u;
+    if (v < 0) { print("-"); u = 0u - (uint32_t)v; } else u = (uint32_t)v;
+    if (u == 0) { print("0"); return; }
+    while (u > 0) { buf[i++] = '0' + (u % 10); u /= 10; }
     while (i > 0) { char s[2] = { buf[--i], 0 }; print(s); }
 }
 
 
 void print_fp(int32_t v) {
-    if (v < 0) { print("-"); v = -v; }
-    int32_t ip = v >> 16;
-    uint32_t frac = (uint32_t)(v & 0xFFFF);
+    uint32_t u;
+    if (v < 0) { print("-"); u = 0u - (uint32_t)v; } else u = (uint32_t)v;
+    int32_t ip = (int32_t)(u >> 16);
+    uint32_t frac = u & 0xFFFF;
     print_int(ip);
     if (frac > 0) {
         uint32_t dec = (frac * 10000UL + 32768UL) >> 16;

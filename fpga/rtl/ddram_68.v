@@ -2,15 +2,16 @@ module ddram_68 (
     input  wire        clk,
     input  wire        reset,
 
-    // CPU 68000 interface (0x100000..0x4FFFFF -> 4MB)
+    // CPU 68000 interface (byte address in the 8 MB DDR window)
     input  wire        cpu_req,
     input  wire        cpu_wr,
-    input  wire [21:0] cpu_addr,   // byte address 0..4MB-1
+    input  wire [22:0] cpu_addr,   // byte address 0..8MB-1
     input  wire [15:0] cpu_din,
     input  wire        cpu_uds,    // active high
     input  wire        cpu_lds,    // active high
     output reg  [15:0] cpu_dout,
     output reg         cpu_ready,
+    output wire        cpu_idle,
 
     // Video line prefetch interface (640 bytes per scanline)
     input  wire        vid_line_start,
@@ -49,8 +50,11 @@ module ddram_68 (
                ST_CPU_WAIT  = 2'd2,
                ST_CPU_WR    = 2'd3;
 
-    // Base DDR3 address for MySpectrum68 4MB RAM: 0x20000000 -> word64 addr 0x04000000
-    wire [28:0] ddr_cpu_word = 29'h04000000 + {10'd0, cpu_addr[21:3]};
+    assign cpu_idle = (state == ST_IDLE);
+
+    // Base DDR3 address: 0x20000000 -> word64 addr 0x04000000.
+    // The low 128 KB of this window are reserved for the boot ROM.
+    wire [28:0] ddr_cpu_word = 29'h04000000 + {9'd0, cpu_addr[22:3]};
     // Framebuffer starts at 0x110000 (offset 0x10000 = 8192 qwords from 0x04000000)
     wire [28:0] ddr_vid_line = 29'h04002000 + ({20'd0, vid_y} * 29'd80);
 
@@ -144,15 +148,19 @@ module ddram_68 (
                     end
                 end
 
-                ST_CPU_WR_WAIT:
-            begin
-                ddr_wdog <= ddr_wdog + 16'd1;
-                if (DDRAM_BUSY) state <= ST_CPU_WR_WAIT;
-                else if (ddr_wdog == 16'hFFFF) begin DDRAM_WE <= 1'b0; cpu_ready <= 1'b1; state <= ST_IDLE; end
-            end
-            ST_CPU_WR: begin
+                ST_CPU_WR_WAIT: begin
                     ddr_wdog <= ddr_wdog + 16'd1;
                     if (!DDRAM_BUSY || ddr_wdog == 16'hFFFF) begin
+                        DDRAM_WE  <= 1'b0;
+                        cpu_ready <= 1'b1;
+                        state     <= ST_IDLE;
+                    end
+                end
+                ST_CPU_WR: begin
+                    ddr_wdog <= ddr_wdog + 16'd1;
+                    if (DDRAM_BUSY) begin
+                        state <= ST_CPU_WR_WAIT;
+                    end else if (ddr_wdog == 16'hFFFF) begin
                         DDRAM_WE  <= 1'b0;
                         cpu_ready <= 1'b1;
                         state     <= ST_IDLE;

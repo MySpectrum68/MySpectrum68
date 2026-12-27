@@ -4,6 +4,34 @@
 
 #define KEY_IN (*(volatile uint8_t *)0xF00900)
 
+/* ---- Hardware register map (single source for firmware headers) ---------- */
+/* File / tape extended bus: 0xF00910..0xF0091F */
+#define TAPE_NAME_PTR  (*(volatile uint32_t *)0xF00910)
+#define TAPE_BUF_PTR   (*(volatile uint32_t *)0xF00914)
+#define TAPE_LEN       (*(volatile uint32_t *)0xF00918)
+#define TAPE_CMD       (*(volatile uint16_t *)0xF0091C)
+#define DISK_DEV       (*(volatile uint8_t  *)0xF0091F)
+
+/* Network bridge: 0xF00920..0xF0092F */
+#define NET_HOST_PTR   (*(volatile uint32_t *)0xF00920)
+#define NET_PORT       (*(volatile uint16_t *)0xF00924)
+#define NET_BUF_PTR    (*(volatile uint32_t *)0xF00926)
+#define NET_LEN        (*(volatile uint32_t *)0xF0092A)
+#define NET_STATUS     (*(volatile uint8_t  *)0xF0092E)
+#define NET_CMD        (*(volatile uint8_t  *)0xF0092F)
+
+/* BASIC / compiler streaming output buffer in extended RAM. */
+#define f_out_name     ((char *)0x1AF000)
+#define f_out_len      (*(volatile uint32_t *)0x1AF040)
+#define f_out_open     (*(volatile int *)0x1AF044)
+#define FILE_OUT_BUF   ((char *)0x1B0000)
+
+/* Large scratch buffer in extended DDR RAM.  BASIC file commands keep their
+ * data here, out of the f_out_* / FILE_OUT_BUF area; run_disk_bin() also uses
+ * it as a bounded staging area before copying a .BIN to 0x1C0000. */
+#define LOAD_BUF_BASE  0x400000UL
+#define LOAD_BUF_MAX   0x1F0000UL
+
 
 #define FP_SHIFT 16
 #define FP_ONE   65536
@@ -159,10 +187,10 @@ void scat(char *d, const char *s, int max_n) {
 }
 
 void int_to_buf(int32_t v, char *buf) {
-    char tmp[16]; int i = 0, p = 0;
-    if (v < 0) { buf[p++] = '-'; v = -v; }
-    if (v == 0) { buf[p++] = '0'; buf[p] = 0; return; }
-    while (v > 0) { tmp[i++] = '0' + (v % 10); v /= 10; }
+    char tmp[16]; int i = 0, p = 0; uint32_t u;
+    if (v < 0) { buf[p++] = '-'; u = 0u - (uint32_t)v; } else u = (uint32_t)v;
+    if (u == 0) { buf[p++] = '0'; buf[p] = 0; return; }
+    while (u > 0) { tmp[i++] = '0' + (u % 10); u /= 10; }
     while (i > 0) buf[p++] = tmp[--i];
     buf[p] = 0;
 }
@@ -176,7 +204,6 @@ int32_t buf_to_int(const char *s) {
 }
 int run_disk_bin(const char *fname);
 
-#define TAPE_CMD (*(volatile uint16_t *)0xF0091C)
 static inline void tape_exec(uint8_t cmd) {
     *(volatile uint16_t *)0xF0091C = (uint16_t)cmd;
     for (volatile uint32_t tw = 0; tw < 2000000UL && (*(volatile uint16_t *)0xF0091C == 1 || *(volatile uint16_t *)0xF0091C == (uint16_t)cmd); tw++) {}

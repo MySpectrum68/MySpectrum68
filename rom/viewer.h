@@ -5,10 +5,6 @@
 #include "video.h"
 #include "data.h"
 
-#ifndef DISK_DEV
-#define DISK_DEV      (*(volatile uint8_t  *)0xF0091D)
-#define TAPE_NAME_PTR (*(volatile uint32_t *)0xF00910)
-#endif
 #define IMG_ORIG_W (*(volatile uint32_t *)0xF00908)
 #define IMG_ORIG_H (*(volatile uint32_t *)0xF0090C)
 #define IMG_STATUS (*(volatile uint8_t  *)0xF0091E)
@@ -36,11 +32,16 @@ static int is_image_ext(const char *fn) {
 void view_image_file(const char *fname, uint8_t dev) {
     int saved_fmode = fmode;
     uint8_t saved_bc = BORDER_COLOR;
+    int saved_ink = ink, saved_paper = paper;
+    uint16_t saved_tmode = TEXT_MODE;
+    uint32_t saved_base = VIDEO_BASE;
+    uint8_t *saved_vram = vram;
+    uint16_t saved_sx = SCROLL_X, saved_sy = SCROLL_Y;
+    VIDEO_BASE = 0x120000UL; vram = (uint8_t *)0x120000;
+    SCROLL_X = 0; SCROLL_Y = 0;
     fmode = 1;
     BORDER_COLOR = 0;
     cls();
-    TEXT_MODE = 0;
-    uint16_t saved_tmode = TEXT_MODE;
     TEXT_MODE = 0;
 
     scpy((char *)0x1A0000, fname, 64);
@@ -54,15 +55,18 @@ void view_image_file(const char *fname, uint8_t dev) {
         print("Error loading image: "); print(fname); print("\nPress any key...");
         while (!KEY_IN) {}
         fmode = saved_fmode; BORDER_COLOR = saved_bc; TEXT_MODE = saved_tmode;
+        ink = saved_ink; paper = saved_paper;
+        VIDEO_BASE = saved_base; vram = saved_vram;
+        SCROLL_X = saved_sx; SCROLL_Y = saved_sy;
         return;
     }
 
     // Сохраняем копию отрисованного кадра в верхнюю свободную RAM (0x300000), чтобы перерисовывать оверлей
-    memcpy((void *)0x300000, (const void *)0x120000, 640 * 480);
+    memcpy((void *)0x300000, (const void *)vram, 640 * 480);
 
     int show_info = 1;
     while (1) {
-        memcpy((void *)0x120000, (const void *)0x300000, 640 * 480);
+        memcpy((void *)vram, (const void *)0x300000, 640 * 480);
         if (show_info) {
             for (int c = 0; c < 80; c++) putc_xy(c * 8, 0, ' ', 15, 1);
             char wb[12], hb[12];
@@ -87,6 +91,9 @@ void view_image_file(const char *fname, uint8_t dev) {
     fmode = saved_fmode;
     BORDER_COLOR = saved_bc;
     TEXT_MODE = saved_tmode;
+    ink = saved_ink; paper = saved_paper;
+    VIDEO_BASE = saved_base; vram = saved_vram;
+    SCROLL_X = saved_sx; SCROLL_Y = saved_sy;
 }
 
 #endif
